@@ -214,8 +214,8 @@ above per command. (A future `wait_for_completion(cmd_id)` may unify this.)
 Grouped by area. Fields shown are the payload alongside `type`.
 
 > **One command this document covers and the SDK deliberately does not:**
-> `run_code` / `run_code_cancel` (with their `run_code_output` and
-> `run_code_result` events). They hand Python source to the robot to execute
+> `run_code` / `run_code_cancel` / `run_code_input` (with their
+> `run_code_output`, `run_code_input_request` and `run_code_result` events). They hand Python source to the robot to execute
 > against `bonicos` — so the code they carry is an SDK *caller*, and a
 > `robot.run_code()` would be the SDK asking a robot to run the SDK. They
 > exist because a school Chromebook cannot install Python, not because the
