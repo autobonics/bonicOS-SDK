@@ -332,6 +332,14 @@ def test_fill_group_ignores_keys_outside_any_known_group(robot, transport) -> No
     assert set(servos) == {"totallyMadeUp"}
 
 
+def test_set_single_servo_moves_a_known_joint_through_its_group(robot, transport) -> None:
+    # servo_single is a stub on robot_app; a known joint must go out as servo_command.
+    assert robot.arm.set_single_servo("rightElbow", 20.0) is True
+    sent = transport.sent[-1]
+    assert sent["type"] == protocol.CMD_SERVO_COMMAND
+    assert sent["servos"]["rightElbow"] == pytest.approx(math.radians(20.0))
+
+
 def test_set_single_servo_stub(robot, transport) -> None:
     transport.script_ack(protocol.CMD_SERVO_SINGLE, {"ok": True})
     assert robot.arm.set_single_servo("headTilt", 10.0) is True

@@ -306,7 +306,7 @@ a joint name that is not a `ServoID`.
 | `robot.open_grippers() / close_grippers() -> bool` | Convenience. Command +60°/−45°, the range valid on every series (fixed 2026-09-04: these were ±90°, which no robot can reach — the command got clamped and then `wait=True` timed out waiting for a target that doesn't exist). |
 | `robot.set_neck(yaw) -> bool` / `robot.look_left/right/center() -> bool` | Neck yaw. |
 | `robot.reset_servos() -> bool` | Every joint **this robot has** to neutral (0°). |
-| `robot.set_single_servo(joint, angle) -> bool` | One joint by name. **🔌 stub** (direct addressing) where no controller group covers it. |
+| `robot.set_single_servo(joint, angle) -> bool` | One joint by name, without waiting for it to arrive. A joint in the registry moves through its controller group, like `set_servos`; direct addressing of a joint no group covers is still a **🔌 stub**. |
 | `robot.get_servo_angles() -> dict` | From `joint_states` telemetry, keyed by the same **registry camelCase** names (e.g. `"leftElbow"`) commands are sent with — not the raw snake_case URDF names the wire uses underneath. |
 
 `ServoID` (§11) enumerates the exact 18 registry keys — the M1's real joint
@@ -620,7 +620,7 @@ room". `get_imu()` depends on an IMU being fitted (a build option on Lite).
 |---|---|
 | `robot.get_position() -> dict` | `{x, y, theta}` (map frame). |
 | `robot.get_x() / get_y() / get_heading() -> float` | Individual pose fields (heading in degrees). |
-| `robot.get_battery() -> float` | State of charge (%). |
+| `robot.get_battery() -> float` | State of charge (%), 0-100 on every transport (a robot's 0-1 fraction is scaled). |
 | `robot.get_imu() -> dict` | `{ax, ay, az, gx, gy, gz}`. |
 | `robot.get_distance_traveled(start=None) -> float` | Odometry-derived. |
 | `robot.wait_for_update(timeout=1.0) -> bool` | Block until the next telemetry frame. |
@@ -671,7 +671,7 @@ lists what a given robot actually has.
 | `robot.camera.get_frames() -> dict[str, ndarray \| None]` | Latest frame for every camera, keyed by name. |
 | `robot.camera.start(cameras=None)` | Bring the stream up now instead of lazily on first `get_frame()`. Blocks until the link is established (or raises `CameraUnavailable` on timeout/no video path). |
 | `robot.camera.stop()` | Tear down the video path (idempotent). Commands/telemetry are unaffected. |
-| `robot.camera.pause(camera=None) -> bool` | Stop the robot **encoding** video you aren't looking at, without dropping the stream. The robot can't tell you've stopped reading frames, and an unwatched stream measured ~32% of a core on a real A2. Far cheaper than `stop()`/`start()`: the track stays attached, so there's no renegotiation and `resume()` is instant. Raises `CommandError` on a connection with no video at all. |
+| `robot.camera.pause(camera=None) -> bool` | Stop the robot **encoding** video you aren't looking at, without dropping the stream. The robot can't tell you've stopped reading frames, and an unwatched stream measured ~32% of a core on a real A2. Far cheaper than `stop()`/`start()`: the track stays attached, so there's no renegotiation and `resume()` is instant. In a program run on the robot itself nothing streams (frames are pulled one at a time), so it returns `True` and does nothing, as in the simulator. Raises `CommandError` on a connection with no video at all. |
 | `robot.camera.resume(camera=None) -> bool` | Undo `pause()`. |
 
 If there is no video path on this connection, camera calls raise `CameraUnavailable` rather than silently returning

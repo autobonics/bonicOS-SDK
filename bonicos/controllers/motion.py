@@ -65,11 +65,19 @@ class MotionController(ControllerBase):
     def stop(self) -> None:
         self.drive(0.0, 0.0)
 
+    #: Below these the base counts as still. A real robot's odometry is never
+    #: exactly zero at rest (an A2 Pro reported |vx| ~1e-4 standing still,
+    #: 2026-12-13), so testing for any non-zero value said "moving" forever.
+    STILL_LINEAR_MPS = 0.005
+    STILL_ANGULAR_RADPS = 0.01
+
     def is_moving(self) -> bool:
         odom = self._latest(protocol.EVENT_ODOM)
         if not odom:
             return False
-        return bool(odom.get("vx") or odom.get("vtheta"))
+        vx = abs(float(odom.get("vx") or 0.0))
+        vtheta = abs(float(odom.get("vtheta") or 0.0))
+        return vx > self.STILL_LINEAR_MPS or vtheta > self.STILL_ANGULAR_RADPS
 
     # --- internal ------------------------------------------------------
 

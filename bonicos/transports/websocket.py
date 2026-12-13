@@ -281,6 +281,12 @@ class WebSocketTransport:
                 self._camera = NativeCameraLink(self._host, self._port)
         self._camera.start(cameras)
 
+    def camera_is_pulled(self) -> bool:
+        """True on the unix socket (``run_code`` on the robot), where frames
+        are pulled one request at a time (``_camera_snapshot.py``) and no
+        stream is being encoded for this program."""
+        return self._uds is not None
+
     def stop_camera(self) -> None:
         if self._camera is not None:
             self._camera.stop()

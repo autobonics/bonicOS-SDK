@@ -4,6 +4,29 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
+## [1.2.2] — 2026-12-13
+
+Found by running every method on a real A2 Pro (robot_app 2.0.0) and on the
+simulator.
+
+### Fixed
+
+- **`robot.get_battery()` returns percent on a real robot.** A robot reports
+  its charge as a 0-1 fraction, so a program read `0.74` where the simulator
+  read `100.0`. A fraction is now scaled to percent, as the documentation
+  always said.
+- **`robot.is_moving()` is False when the robot is standing still.** A real
+  robot's odometry is never exactly zero at rest, so it said `True` forever.
+  Below 0.005 m/s and 0.01 rad/s the base now counts as still.
+- **`robot.set_single_servo(joint, angle)` moves the joint.** It sent
+  `servo_single`, which a robot and the simulator only acknowledge, so it
+  silently did nothing. A joint the SDK knows now goes through the same
+  command as `set_servos`. It still returns without waiting.
+- **`robot.camera.pause()` and `resume()` work in a program run on the
+  robot.** Frames reach those programs one request at a time and nothing
+  streams, so there is nothing to pause: they return `True` and do nothing, as
+  in the simulator. They raised `CommandError` before.
+
 ## [1.2.1] — 2026-11-01
 
 ### Changed

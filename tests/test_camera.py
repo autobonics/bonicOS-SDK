@@ -120,3 +120,12 @@ def test_camera_controller_against_sim_transport_with_frame_provider():
     assert frame.shape == (2, 2, 3)
     assert frame.dtype.name == "uint8"
     assert frame[0, 0].tolist() == [1, 2, 3]
+
+
+def test_pause_and_resume_are_no_ops_where_frames_are_pulled(robot, transport) -> None:
+    # run_code on the robot: frames come one request at a time, nothing streams.
+    transport.camera_is_pulled = lambda: True
+    before = len(transport.sent)
+    assert robot.camera.pause() is True
+    assert robot.camera.resume("face") is True
+    assert len(transport.sent) == before

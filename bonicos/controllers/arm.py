@@ -155,6 +155,18 @@ class ArmController(ControllerBase):
         speed: Optional[float] = None,
         acc: Optional[float] = None,
     ) -> bool:
+        """Move one joint, without waiting for it to get there.
+
+        A joint the SDK knows (``protocol.JOINT_NAME_MAP``) goes through the
+        same ``servo_command`` as ``set_servos``, so its controller group
+        moves it, on a robot and in the simulator alike. ``servo_single``
+        (direct addressing) is still a stub on both — robot_app acks it and
+        moves nothing — so sending it for a known joint, as this did until
+        2026-12-13, was a silent no-op (seen on an A2 Pro). ``speed``/``acc``
+        only apply to that direct path, for a joint no group covers.
+        """
+        if joint in protocol.JOINT_NAME_MAP and speed is None and acc is None:
+            return self._send_servo_command({joint: angle}, wait=False)
         payload: Dict[str, object] = {
             "type": protocol.CMD_SERVO_SINGLE,
             "joint": joint,

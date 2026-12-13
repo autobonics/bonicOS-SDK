@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import math
 
+import pytest
+
 from bonicos import protocol
 
 
@@ -21,6 +23,14 @@ def test_get_battery(robot, transport) -> None:
     assert robot.sensors.get_battery() == 0.0
     transport.set_telemetry("battery", {"voltage": 12.0, "current": 1.0, "soc": 73.5})
     assert robot.sensors.get_battery() == 73.5
+
+
+def test_get_battery_scales_a_robots_fraction_to_percent(robot, transport) -> None:
+    # A real robot's ROS bridge sends BatteryState.percentage, a 0-1 fraction.
+    transport.set_telemetry("battery", {"voltage": 10.9, "current": -1.3, "soc": 0.74})
+    assert robot.sensors.get_battery() == pytest.approx(74.0)
+    transport.set_telemetry("battery", {"voltage": 9.0, "current": -1.3, "soc": 0.0})
+    assert robot.sensors.get_battery() == 0.0
 
 
 def test_get_imu(robot, transport) -> None:

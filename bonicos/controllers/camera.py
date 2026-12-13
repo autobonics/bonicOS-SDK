@@ -75,10 +75,12 @@ class CameraController(ControllerBase):
         Use ``stop()`` when you're done with video altogether, ``pause()``
         when you'll want it back shortly.
 
-        ``camera`` names one; omit it for all of them. Raises
+        ``camera`` names one; omit it for all of them. In a program running
+        on the robot itself (``run_code``) frames are pulled one at a time and
+        nothing streams, so there is nothing to pause: it returns True and
+        sends nothing, as the simulator does. Raises
         :class:`~bonicos.CommandError` if this connection carries no video at
-        all (a local-WebSocket or BLE lane) or the robot has no camera by that
-        name.
+        all (a BLE lane) or the robot has no camera by that name.
         """
         return self._set_enabled(False, camera)
 
@@ -87,6 +89,14 @@ class CameraController(ControllerBase):
         return self._set_enabled(True, camera)
 
     def _set_enabled(self, enabled: bool, camera: Optional[str]) -> bool:
+        # On the robot's own socket nothing streams to this program (frames
+        # are pulled), and robot_app refuses set_camera_enabled on a
+        # connection with no tracks — which made pause()/resume() raise in
+        # every program run on a robot while they worked in the simulator
+        # (A2 Pro, 2026-12-13).
+        pulled = getattr(self._transport, "camera_is_pulled", None)
+        if callable(pulled) and pulled():
+            return True
         payload: Dict[str, object] = {
             "type": protocol.CMD_SET_CAMERA_ENABLED,
             "enabled": enabled,

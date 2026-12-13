@@ -49,8 +49,18 @@ class SensorsController(ControllerBase):
         return math.degrees(self.get_position()["theta"])
 
     def get_battery(self) -> float:
+        """State of charge, in percent (0-100).
+
+        A robot's ROS bridge reports ``soc`` as a 0-1 fraction (ROS
+        ``BatteryState.percentage``; an A2 Pro said 0.74 on 2026-12-13) while
+        the simulator and the mock report percent, so a fraction is scaled
+        here — the same rule robot_app's auto-dock uses.
+        """
         event = self._latest(protocol.EVENT_BATTERY)
-        return float(event.get("soc", 0.0)) if event else 0.0
+        if not event:
+            return 0.0
+        soc = float(event.get("soc", 0.0))
+        return soc * 100.0 if 0.0 < soc <= 1.0 else soc
 
     def get_imu(self) -> Dict[str, float]:
         event = self._latest(protocol.EVENT_IMU)

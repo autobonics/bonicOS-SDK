@@ -67,6 +67,17 @@ def test_is_moving_reads_odom(robot, transport) -> None:
     assert robot.motion.is_moving() is True
 
 
+def test_is_moving_ignores_odometry_noise_at_rest(robot, transport) -> None:
+    transport.set_telemetry(
+        "odom", {"x": 0.8, "y": 0.4, "theta": 0.8, "vx": -0.0001, "vtheta": 0.0003}
+    )
+    assert robot.motion.is_moving() is False
+    transport.set_telemetry(
+        "odom", {"x": 0.8, "y": 0.4, "theta": 0.8, "vx": 0.0, "vtheta": 0.2}
+    )
+    assert robot.motion.is_moving() is True
+
+
 def test_zero_drive_does_not_keep_alive(robot, transport) -> None:
     robot.motion.drive(0.0, 0.0)
     count_before = len(transport.sent)
