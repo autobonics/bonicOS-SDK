@@ -159,3 +159,51 @@ def test_a_direct_call_after_clear_queue_is_not_cancelled(robot, transport) -> N
 
     threading.Thread(target=updater, daemon=True).start()
     assert robot.precise.drive_distance(1.0, speed=0.5, timeout=2.0) is True
+
+
+# --- accuracy: slow approach, stop at the reading nearest the target ---------
+
+
+def test_approach_speed_ramps_down_to_a_floor(robot) -> None:
+    speed = robot.precise._approach_speed
+    assert speed(45.0, 90.0, 15.0, 8.0) == 45.0  # far out: full speed
+    assert speed(45.0, 7.5, 15.0, 8.0) == 22.5  # halfway in: half speed
+    assert speed(45.0, 0.5, 15.0, 8.0) == 8.0  # never under the floor...
+    assert speed(5.0, 0.5, 15.0, 8.0) == 5.0  # ...or over what was asked
+
+
+def test_rotate_angle_ends_on_a_reading_past_the_target(robot, transport) -> None:
+    """A right turn whose odom jumps past the target must count as done, not
+    as still short of it (the signed remainder goes negative)."""
+    transport.set_telemetry(
+        "odom", {"x": 0.0, "y": 0.0, "theta": 0.0, "vx": 0, "vtheta": 0}
+    )
+
+    def updater() -> None:
+        time.sleep(0.05)
+        transport.set_telemetry(
+            "odom",
+            {"x": 0.0, "y": 0.0, "theta": math.radians(-93), "vx": 0, "vtheta": 0},
+        )
+
+    threading.Thread(target=updater, daemon=True).start()
+    assert robot.precise.rotate_angle(-90.0, timeout=2.0) is True
+    assert transport.sent[-1] == {"type": "drive", "linear_x": 0.0, "angular_z": 0.0}
+
+
+def test_four_turns_in_the_simulator_come_back_square() -> None:
+    """Four rotate_angle(90) used to end ~4 degrees off on the simulator: each
+    stopped inside a 1 degree band, so always short. Now the error is a
+    fraction of a degree either way and does not add up."""
+    import bonicos
+    from bonicos.transports.sim import SimTransport
+
+    sim = SimTransport()
+    bonicos.use_transport(sim)
+    try:
+        robot = bonicos.BonicBot()
+    finally:
+        bonicos.use_transport(None)
+    for _ in range(4):
+        assert robot.rotate_angle(90, speed=90.0) is True
+    assert abs(math.degrees(sim._theta)) < 0.5

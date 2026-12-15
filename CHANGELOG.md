@@ -20,6 +20,17 @@ answers these commands with an unknown-command error.
   `SimTransport.set_sequences(...)`, at real servo speed, with the same
   stopping rules as a robot.
 
+### Fixed
+
+- **`drive_distance()` and `rotate_angle()` end where they were asked to.**
+  They used to stop as soon as they were within 2 cm / 1 degree, at full
+  speed, so every leg ended a little short and the error added up: two
+  squares of `rotate_angle(90)` ended almost 6 degrees off on the simulator.
+  They now slow down over the last 10 cm / 15 degrees (never under 5 cm/s /
+  8 degrees/s, so a real base keeps moving) and stop at the odometry reading
+  nearest the target. The same program now ends within a few hundredths of a
+  degree. Legs take a little longer, about 0.6 s each.
+
 ## [1.2.2] — 2026-12-13
 
 Found by running every method on a real A2 Pro (robot_app 2.0.0) and on the

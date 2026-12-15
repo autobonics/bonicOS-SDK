@@ -25,8 +25,21 @@ if TYPE_CHECKING:
 
 
 class PreciseMotionController(ControllerBase):
-    DISTANCE_TOLERANCE_M = 0.02
-    ANGLE_TOLERANCE_DEG = 1.0
+    # When a leg is done. It stops at the odom reading nearest the target:
+    # once what is left is under half the last reading's step, the next one
+    # would land further past than this one is short. A fixed "close enough"
+    # band stops every leg short by about its width, and that adds up: with
+    # the old 1 degree band, four turns left a square about 4 degrees off.
+    # These floors only matter when the readings barely move.
+    DISTANCE_TOLERANCE_M = 0.001
+    ANGLE_TOLERANCE_DEG = 0.05
+    # Over the last stretch the commanded speed falls in proportion to what is
+    # left, down to a floor that a real base still moves at (below it the
+    # motors stall and the leg would only end by timeout).
+    DISTANCE_SLOWDOWN_M = 0.10
+    ANGLE_SLOWDOWN_DEG = 15.0
+    MIN_LINEAR_SPEED = 0.05  # m/s
+    MIN_ANGULAR_SPEED_DEG = 8.0  # deg/s
     ODOM_WAIT_TIMEOUT_S = 5.0
     _UPDATE_POLL_TIMEOUT_S = 0.2
 
@@ -47,8 +60,8 @@ class PreciseMotionController(ControllerBase):
             return False
         direction = 1.0 if meters >= 0 else -1.0
         target = abs(meters)
-        cmd_speed = abs(speed) * direction
         start_x, start_y = odom["x"], odom["y"]
+        remaining = target
         deadline = time.monotonic() + timeout
         motion = self._robot.motion
         try:
@@ -58,9 +71,15 @@ class PreciseMotionController(ControllerBase):
                 odom = self._latest(protocol.EVENT_ODOM)
                 if odom is not None:
                     traveled = math.hypot(odom["x"] - start_x, odom["y"] - start_y)
-                    if traveled >= target - self.DISTANCE_TOLERANCE_M:
+                    step = max(remaining - (target - traveled), 0.0)
+                    remaining = target - traveled
+                    if remaining <= max(self.DISTANCE_TOLERANCE_M, step / 2):
                         return True
-                motion.drive(linear_x=cmd_speed)
+                cmd_speed = self._approach_speed(
+                    abs(speed), remaining, self.DISTANCE_SLOWDOWN_M,
+                    self.MIN_LINEAR_SPEED,
+                )
+                motion.drive(linear_x=cmd_speed * direction)
                 self._transport.wait_for_update(self._UPDATE_POLL_TIMEOUT_S)
         finally:
             motion.stop()
@@ -73,9 +92,9 @@ class PreciseMotionController(ControllerBase):
             return False
         direction = 1.0 if degrees >= 0 else -1.0
         target = abs(degrees)
-        cmd_speed = math.radians(abs(speed)) * direction
         last_theta = odom["theta"]
         accumulated = 0.0
+        remaining = target
         deadline = time.monotonic() + timeout
         motion = self._robot.motion
         try:
@@ -87,12 +106,18 @@ class PreciseMotionController(ControllerBase):
                     theta = odom["theta"]
                     accumulated += self._normalize_angle(theta - last_theta)
                     last_theta = theta
-                    if (
-                        math.degrees(abs(accumulated))
-                        >= target - self.ANGLE_TOLERANCE_DEG
-                    ):
+                    # Signed, so a turn that went past the target ends here
+                    # rather than being read as still short of it.
+                    now_left = target - math.degrees(accumulated) * direction
+                    step = max(remaining - now_left, 0.0)
+                    remaining = now_left
+                    if remaining <= max(self.ANGLE_TOLERANCE_DEG, step / 2):
                         return True
-                motion.drive(angular_z=cmd_speed)
+                cmd_deg = self._approach_speed(
+                    abs(speed), remaining, self.ANGLE_SLOWDOWN_DEG,
+                    self.MIN_ANGULAR_SPEED_DEG,
+                )
+                motion.drive(angular_z=math.radians(cmd_deg) * direction)
                 self._transport.wait_for_update(self._UPDATE_POLL_TIMEOUT_S)
         finally:
             motion.stop()
@@ -196,6 +221,17 @@ class PreciseMotionController(ControllerBase):
             self._transport.wait_for_update(min(remaining, 1.0))
             odom = self._latest(protocol.EVENT_ODOM)
         return odom
+
+    @staticmethod
+    def _approach_speed(
+        full: float, remaining: float, slowdown: float, floor: float
+    ) -> float:
+        """Speed for this step: ``full`` until the last ``slowdown`` of the
+        leg, then in proportion to what is left, never under ``floor`` (or
+        under ``full``, if the caller asked for something slower still)."""
+        if remaining >= slowdown:
+            return full
+        return max(min(full, floor), full * max(remaining, 0.0) / slowdown)
 
     @staticmethod
     def _normalize_angle(angle: float) -> float:
