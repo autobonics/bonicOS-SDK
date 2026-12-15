@@ -443,6 +443,34 @@ they differ per series too — the gripper travels −45°..60° on A/S and
 canned poses (`open_grippers`, `look_left`, …) command values valid on every
 series, so they don't get clamped into a convergence timeout.
 
+### 5.4.1 Sequences — `play_sequence`, `stop_sequence`, `list_sequences`, `sync_sequences`
+
+Taught motions saved on the robot (robot_app `managers/sequence_store.py`),
+played by the robot itself (`managers/sequence_player.py`).
+
+| Command | Payload | Ack |
+|---|---|---|
+| `play_sequence` | `name` (name, any case, or id), `speed?` 0.5–2 | `{ok, play_id, sequence_id, name, speed, duration_s, skipped}` once it has started |
+| `stop_sequence` | — | `{ok, stopped}` |
+| `list_sequences` | — | `{ok, sequences: [{id, name, updatedAt, durationMs, speed}]}` |
+| `sync_sequences` | — | `{ok, syncing: true}` at once; the `sequences` event follows |
+
+`play_sequence` ends with `sequence_status {play_id, status: "finished" |
+"stopped" | "failed", error?}`, sent once, only to the client that started it
+(§6). Waiting on it never holds the connection's other commands. `skipped`
+names servos in the sequence the robot doesn't have. A name the robot doesn't
+have is looked for in the cloud once (≤3 s, not again for that name within
+30 s) before it is refused.
+
+A sequence stops when its client disconnects (a program ending), on
+`stop_sequence`, when another starts, when a `servo_command`/`head_look`
+moves one of its servos, and when a `drive` moves the wheels it drives.
+
+`sequences` (event, replayed on connect): `{sequences: [...as list_sequences],
+syncing, last_sync: {at, ok, error?, added, updated, removed, failed} | null}`.
+The website compares it with the cloud and sends `sync_sequences` when they
+differ.
+
 ### 5.5 Head expression & face display — ✅ live on A and S series
 
 The server packs the `CMD_MATRIX_ACTION` body and publishes it on the series'

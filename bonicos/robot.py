@@ -60,6 +60,7 @@ from .controllers import (
     NavigationController,
     PreciseMotionController,
     SensorsController,
+    SequenceController,
     SystemController,
 )
 from .enums import DisplayAnimation, HeadMode
@@ -170,6 +171,7 @@ class BonicBot:
         self.head = HeadController(self)
         self.sensors = SensorsController(self)
         self.system = SystemController(self)
+        self.sequences = SequenceController(self)
         self.camera = CameraController(self)
         self._precise = PreciseMotionController(self)
 
@@ -611,6 +613,27 @@ class BonicBot:
 
     def stop_agent(self) -> bool:
         return self.system.stop_agent()
+
+    # --- sequences (API.md §7a) ------------------------------------------------
+
+    def list_sequences(self) -> List[Dict[str, Any]]:
+        return self.sequences.list_sequences()
+
+    def play_sequence(
+        self,
+        name: str,
+        speed: Optional[float] = None,
+        *,
+        wait: bool = True,
+        timeout: Optional[float] = None,
+    ) -> bool:
+        return self.sequences.play_sequence(name, speed, wait=wait, timeout=timeout)
+
+    def wait_for_sequence(self, timeout: Optional[float] = None) -> bool:
+        return self.sequences.wait_for_sequence(timeout)
+
+    def stop_sequence(self) -> bool:
+        return self.sequences.stop_sequence()
 
     # --- sensors & telemetry (API.md §8) ------------------------------------
 

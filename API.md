@@ -371,6 +371,43 @@ Grouped access: `robot.arm.*`.
 
 ---
 
+## 5a. Sequences
+
+A sequence is a motion taught in the robot's **Sequences** tab on the website
+(a wave, a handshake, a dance), saved with the robot. A program plays one by
+name. The robot plays it itself, smoothly and at real servo speed, so a
+program doesn't have to send the moves one by one.
+
+```python
+robot.play_sequence("Wave")                # waits until it has finished
+robot.play_sequence("wave", speed=1.5)     # names ignore case; 0.5–2.0, 1.0 as recorded
+robot.play_sequence("Dance", wait=False)   # carry on while it plays
+robot.say("Watch this!")
+robot.wait_for_sequence()
+```
+
+| Method | Description |
+|---|---|
+| `play_sequence(name, speed=None, *, wait=True, timeout=None)` | Play one of the robot's sequences, by name or id. It first moves from where the robot is to the sequence's first pose, plays, and stays in the last pose. `speed` overrides the speed saved with the sequence for this run (wheels in a sequence keep their recorded speed). Returns `True` when it played to the end, `False` if it was stopped early or `timeout` passed. Raises `CommandError` if the robot has no sequence of that name (the error lists the ones it has), two share the name, or the robot isn't ready to move (base session not running). |
+| `wait_for_sequence(timeout=None)` | After `wait=False`: wait for it to end. Same return values. |
+| `stop_sequence()` | Stop it where it is. `True` if one was playing. |
+| `list_sequences()` | The robot's sequences: `[{"name", "id", "speed", "duration"}]`, `duration` in seconds at speed 1. |
+
+**One at a time.** A new sequence replaces the one playing. A sequence also
+stops when the program ends, and when the program moves something it is
+moving — `set_servos`, the arm and gripper methods, `look`, or driving when
+the sequence drives the wheels. Servos a robot doesn't have are skipped.
+
+**Where they come from.** A Pro robot keeps a copy of its own sequences and
+keeps it up to date with the website on its own (when it starts, and while
+the website is connected to it). A sequence from the public library has to be
+downloaded to the robot in its Sequences tab first.
+
+**In the simulator** a program gets the sequences of the robot picked in the
+Studio, or every public sequence for the robot type when none is picked.
+
+---
+
 ## 6. Head expression & display — **✅ live on A and S series**
 
 Live on both Lite and Pro. On Pro the path is robot_app -> `/face/display_action`

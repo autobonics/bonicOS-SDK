@@ -13,6 +13,7 @@ from .motion import MotionController
 from .navigation import NavigationController
 from .precise_motion import PreciseMotionController
 from .sensors import SensorsController
+from .sequences import SequenceController
 from .system import SystemController
 
 __all__ = [
@@ -23,5 +24,6 @@ __all__ = [
     "NavigationController",
     "PreciseMotionController",
     "SensorsController",
+    "SequenceController",
     "SystemController",
 ]

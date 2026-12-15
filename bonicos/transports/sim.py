@@ -50,6 +50,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from .. import protocol
 from ..exceptions import CameraUnavailable
+from . import _sim_sequences as _seqs
 from .base import Frame
 from .mock import MockTransport
 
@@ -392,6 +393,17 @@ class SimTransport(MockTransport):
         self._speaking: List[str] = []
         self._speech_count = 0
 
+        # --- sequences (_sim_sequences.py): none until the host hands them
+        # --- over with `set_sequences`, like the speech and camera seams.
+        self._sequences: List[dict] = []
+        #: Registry key -> (lo, hi) degrees: the series' servos and range.
+        self._sequence_bounds: Optional[Dict[str, Tuple[float, float]]] = None
+        #: Said after "no sequence called …", where the host knows why.
+        self._sequence_missing_hint: Optional[str] = None
+        self._wheel_separation = _seqs.DEFAULT_WHEEL_SEPARATION_M
+        self._sequence_play: Optional[_seqs.SimSequencePlay] = None
+        self._sequence_count = 0
+
         self._publish_pose_and_odom()
         self._publish_joint_states()
         self.set_telemetry(
@@ -589,11 +601,134 @@ class SimTransport(MockTransport):
             bgr_bytes, width, height = result
             self._frames[name] = (bytes(bgr_bytes), int(width), int(height))
 
+    # --- sequences (dev/SIMULATOR.md §3.8) ------------------------------------
+
+    def set_sequences(
+        self,
+        sequences: Sequence[dict],
+        *,
+        joint_bounds_deg: Optional[Dict[str, Sequence[float]]] = None,
+        missing_hint: Optional[str] = None,
+        wheel_separation: Optional[float] = None,
+    ) -> None:
+        """Hand over the sequences this simulated robot has: each the
+        Firestore document's fields plus its ``id`` (``name``, ``durationMs``,
+        ``speed``, ``tracks``). A host call, like ``set_frame_provider``.
+
+        ``joint_bounds_deg`` (registry key -> ``(lo, hi)``) is the series'
+        servos and their range: a sequence's other servos are skipped, the
+        rest clamped. ``missing_hint`` is added when a program names a
+        sequence that isn't here — the host knows where sequences come from.
+        """
+        self._sequences = [s for s in (_seqs.normalize(raw) for raw in sequences or []) if s]
+        self._sequence_bounds = (
+            {k: (float(v[0]), float(v[1])) for k, v in joint_bounds_deg.items()}
+            if joint_bounds_deg is not None else None)
+        self._sequence_missing_hint = missing_hint
+        if wheel_separation:
+            self._wheel_separation = float(wheel_separation)
+
+    def _end_sequence(self, status: str, error: Optional[str] = None) -> None:
+        play = self._sequence_play
+        if play is None:
+            return
+        self._sequence_play = None
+        if play.base:
+            self._linear_x = 0.0
+            self._angular_z = 0.0
+        event = {"play_id": play.play_id, "status": status}
+        if error:
+            event["error"] = error
+        self.push_event(protocol.EVENT_SEQUENCE_STATUS, event)
+
+    def _advance_sequence(self, now: float, dt: float) -> None:
+        play = self._sequence_play
+        if play is None:
+            return
+        done = play.done(now)
+        at = min(now, play.started_at + play.lead_in + play.length_s)
+        for urdf, target in play.targets_deg(at).items():
+            self._ramps.pop(urdf, None)
+            current = math.degrees(self._joint_positions.get(urdf, 0.0))
+            moved = _seqs.step_toward(current, target, dt)
+            self._joint_positions[urdf] = math.radians(moved)
+            if done and moved != target:
+                # A real servo carries on to its last target after the
+                # sequence's end: so does this one, at its top speed.
+                self._ramps[urdf] = (math.radians(moved), math.radians(target), now,
+                                     abs(target - moved) / _seqs.MAX_DEG_S)
+        if play.base:
+            self._linear_x, self._angular_z = play.twist(now) if not done else (0.0, 0.0)
+        if done:
+            self._end_sequence(protocol.SEQUENCE_FINISHED)
+
+    def _play_sequence(self, msg: dict) -> dict:
+        name = msg.get("name")
+        if not isinstance(name, str) or not name.strip():
+            return {"ok": False, "error": "name must be a sequence's name or id"}
+        name = name.strip()
+        speed = msg.get("speed")
+        lo, hi = protocol.SEQUENCE_SPEED_RANGE
+        if speed is not None and (isinstance(speed, bool) or not isinstance(speed, (int, float))
+                                  or not lo <= speed <= hi):
+            return {"ok": False, "error": f"speed must be a number from {lo} to {hi} — 1 is as recorded"}
+        seq, error = _seqs.find(self._sequences, name)
+        if error:
+            return {"ok": False, "error": error}
+        if seq is None:
+            names = [s["name"] for s in self._sequences if s["name"]]
+            listed = (f" It has: {', '.join(repr(n) for n in names[:20])}"
+                      + (" and more." if len(names) > 20 else ".")) if names else " It has none."
+            return {"ok": False, "error": (
+                f"the simulator has no sequence called {name!r}.{listed}"
+                + (f" {self._sequence_missing_hint}" if self._sequence_missing_hint else ""))}
+        joints, base, skipped = _seqs.plan(seq, self._fitted_urdf, self._sequence_bounds)
+        if not joints and not base:
+            return {"ok": False, "error": "nothing in this sequence moves on this robot"
+                    + (f" (it moves {', '.join(skipped)})" if skipped else "")}
+        if base and self._nav_state in _NAV_ACTIVE:
+            return {"ok": False, "error": "the robot is navigating — cancel navigation "
+                                          "before a sequence that drives"}
+        if self._sequence_play is not None:
+            self._end_sequence(protocol.SEQUENCE_STOPPED, "another sequence started")
+        speed = round(float(speed), 2) if speed is not None else seq["speed"]
+        self._sequence_count += 1
+        start = {urdf: math.degrees(rad) for urdf, rad in self._joint_positions.items()}
+        play = _seqs.SimSequencePlay(str(self._sequence_count), seq, speed, joints, base, start,
+                                     time.monotonic(), self._wheel_separation)
+        self._sequence_play = play
+        return {"ok": True, "play_id": play.play_id, "sequence_id": seq["id"], "name": seq["name"],
+                "speed": speed, "duration_s": round(play.length_s, 2), "skipped": skipped}
+
+    def _sequence_yields(self, msg: dict) -> None:
+        """Another command moves what the sequence is moving: it stops, as on
+        a robot."""
+        play = self._sequence_play
+        if play is None:
+            return
+        cmd_type = msg.get("type")
+        if cmd_type == protocol.CMD_DRIVE and play.base and (
+                msg.get("linear_x") or msg.get("angular_z")):
+            self._end_sequence(protocol.SEQUENCE_STOPPED, "the robot was driven")
+        elif cmd_type in (protocol.CMD_SERVO_COMMAND, protocol.CMD_HEAD_LOOK):
+            keys = set(msg.get("servos") or {})
+            if cmd_type == protocol.CMD_HEAD_LOOK:
+                keys = {k for k, f in (("neckYaw", "pan"), ("neckPitch", "tilt"))
+                        if msg.get(f) is not None}
+            moved = sorted(keys & {j[0] for j in play.joints})
+            if moved:
+                self._end_sequence(protocol.SEQUENCE_STOPPED,
+                                   f"a servo command moved {', '.join(moved)}")
+        elif cmd_type in (protocol.CMD_NAV_GOAL, protocol.CMD_NAVIGATE_THROUGH_WAYPOINTS,
+                          protocol.CMD_GOTO_LOCATION) and play.base:
+            self._end_sequence(protocol.SEQUENCE_STOPPED, "the robot started navigating")
+
     # --- Transport protocol ----------------------------------------------
 
     def send(self, msg: dict) -> int:
         self._tick()  # settle everything up to "now" before this arrives
         cmd_type = msg.get("type")
+        self._sequence_yields(msg)
 
         if cmd_type == protocol.CMD_DRIVE:
             # Manual drive is teleop override and must win over an active
@@ -635,6 +770,7 @@ class SimTransport(MockTransport):
         return super().read_telemetry()
 
     def close(self) -> None:
+        self._end_sequence(protocol.SEQUENCE_STOPPED, "the program ended")
         self._linear_x = 0.0
         self._angular_z = 0.0
         super().close()
@@ -663,6 +799,7 @@ class SimTransport(MockTransport):
         self._last_tick = now
         if dt > 0:
             self._advance_navigation(dt)  # sets _linear_x/_angular_z
+            self._advance_sequence(now, dt)  # so may a sequence that drives
             self._integrate_drive(dt)
         self._advance_servos(now)
         self._publish_pose_and_odom()
@@ -1679,6 +1816,20 @@ class SimTransport(MockTransport):
             return {"ok": False,
                     "error": "the simulator could not speak that — this "
                              "browser's speech engine refused it"}
+
+        if cmd_type == protocol.CMD_LIST_SEQUENCES:
+            return {"ok": True, "syncing": False, "last_sync": None,
+                    "sequences": sorted(
+                        ({"id": s["id"], "name": s["name"], "updatedAt": None,
+                          "durationMs": s["durationMs"], "speed": s["speed"]}
+                         for s in self._sequences),
+                        key=lambda s: (_seqs.name_key(s["name"]), s["id"]))}
+        if cmd_type == protocol.CMD_PLAY_SEQUENCE:
+            return self._play_sequence(msg)
+        if cmd_type == protocol.CMD_STOP_SEQUENCE:
+            playing = self._sequence_play is not None
+            self._end_sequence(protocol.SEQUENCE_STOPPED, "stopped by stop_sequence")
+            return {"ok": True, "stopped": playing}
 
         if cmd_type == protocol.CMD_RUN_AGENT:
             # No agent can run here, and acking one that isn't would let a

@@ -10,6 +10,7 @@ from bonicos.controllers import (
     NavigationController,
     PreciseMotionController,
     SensorsController,
+    SequenceController,
     SystemController,
 )
 from bonicos.transports.mock import MockTransport
@@ -40,6 +41,7 @@ class FakeRobot:
         self.head = HeadController(self)
         self.sensors = SensorsController(self)
         self.system = SystemController(self)
+        self.sequences = SequenceController(self)
         self.camera = CameraController(self)
         self.precise = PreciseMotionController(self)
 

@@ -127,6 +127,22 @@ SPEAK_RATE_RANGE = (0.5, 2.0)
 SPEAK_FINISHED = "finished"
 SPEAK_FAILED = "failed"
 
+#: Sequences — taught motions made in the website's sequence editor and
+#: saved on the robot. ``play_sequence`` names one (``name`` or id, optional
+#: ``speed``) and is acked once it starts, with a ``play_id``;
+#: ``sequence_status`` follows when it ends.
+CMD_LIST_SEQUENCES = "list_sequences"
+CMD_PLAY_SEQUENCE = "play_sequence"
+CMD_STOP_SEQUENCE = "stop_sequence"
+#: ``play_sequence`` speed bounds, inclusive. 1.0 plays it as recorded.
+SEQUENCE_SPEED_RANGE = (0.5, 2.0)
+#: ``sequence_status`` statuses: played to its end, stopped early (by
+#: ``stop_sequence``, another sequence, a servo command or drive taking over,
+#: the program ending), or failed.
+SEQUENCE_FINISHED = "finished"
+SEQUENCE_STOPPED = "stopped"
+SEQUENCE_FAILED = "failed"
+
 #: The robot's agent (bonicOS-interface only): open / end the conversation
 #: with it on the bonicOS-interface display.
 CMD_RUN_AGENT = "run_agent"
@@ -219,6 +235,11 @@ EVENT_DOCK_STATUS = "dock_status"
 #: per utterance, only to the client that asked for it.
 EVENT_SPEAK_STATUS = "speak_status"
 
+#: The end of one ``play_sequence``: ``{"play_id", "status": "finished" |
+#: "stopped" | "failed", "error"?}``. Sent once, only to the client that
+#: started it.
+EVENT_SEQUENCE_STATUS = "sequence_status"
+
 #: Downsampled laser scan, already transformed into the **map** frame:
 #: ``{"origin": {"x", "y", "theta"}, "angle_min", "angle_increment",
 #: "range_min", "range_max", "ranges": [float | None, ...]}``. ``origin`` is
@@ -290,7 +311,8 @@ TELEMETRY_EVENTS = frozenset(
 
 #: Discrete async events, not a continuous cache — surfaced via per-topic
 #: waiters/queues (e.g. ``wait_for_goal()`` watches ``nav_status``).
-ASYNC_EVENTS = frozenset({EVENT_NAV_STATUS, EVENT_DOCK_STATUS, EVENT_SPEAK_STATUS})
+ASYNC_EVENTS = frozenset({EVENT_NAV_STATUS, EVENT_DOCK_STATUS, EVENT_SPEAK_STATUS,
+                          EVENT_SEQUENCE_STATUS})
 
 #: Events replayed by the server on ``auth`` / ``subscribe`` (PROTOCOL.md
 #: §3, §5.7) since they're expensive to regenerate.
@@ -352,6 +374,16 @@ JOINT_NAME_MAP = {
     "leftGripper": "left_gripper_finger1_joint",
     "neckYaw": "neck_yaw_joint",
     "neckPitch": "neck_pitch_joint",
+}
+
+#: The registry's servo numbers — what a sequence's tracks are keyed by
+#: (``"0"``..``"17"``), the same numbers the apps use over Bluetooth.
+SERVO_IDS = {
+    0: "rightGripper", 1: "rightGripperYaw", 2: "rightWristPitch", 3: "rightWristYaw",
+    4: "rightElbow", 5: "rightShoulderYaw", 6: "rightShoulderRoll", 7: "rightShoulderPitch",
+    8: "leftShoulderPitch", 9: "leftShoulderRoll", 10: "leftShoulderYaw",
+    11: "leftElbow", 12: "leftWristYaw", 13: "leftWristPitch", 14: "leftGripperYaw",
+    15: "leftGripper", 16: "neckYaw", 17: "neckPitch",
 }
 
 #: The reverse of ``JOINT_NAME_MAP``. ``servo_command``'s and ``head_look``'s

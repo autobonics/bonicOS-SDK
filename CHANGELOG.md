@@ -4,6 +4,22 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
+## [1.3.0] — unreleased
+
+Needs robot_app with sequences (bonicos-2.x `play-sequence`); an older robot
+answers these commands with an unknown-command error.
+
+### Added
+
+- **Sequences.** `robot.play_sequence(name, speed=None, wait=True)`,
+  `wait_for_sequence()`, `stop_sequence()` and `list_sequences()` play the
+  motions taught in the robot's Sequences tab. The robot plays them itself.
+  Also `robot.sequences.*`, `protocol.CMD_PLAY_SEQUENCE` and friends, and the
+  `sequence_status` event.
+- **The simulator plays sequences** the host hands it with
+  `SimTransport.set_sequences(...)`, at real servo speed, with the same
+  stopping rules as a robot.
+
 ## [1.2.2] — 2026-12-13
 
 Found by running every method on a real A2 Pro (robot_app 2.0.0) and on the
