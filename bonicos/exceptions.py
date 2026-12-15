@@ -63,6 +63,16 @@ class CameraUnavailable(RobotError):
         super().__init__(f"{msg}: {detail}" if detail else msg)
 
 
+class SensorUnavailable(RobotError):
+    """A sensor reading was asked for and the robot sends none.
+
+    Raised by ``get_distance()`` when no lidar scan arrives (the robot has no
+    lidar, or its base stack is not running), there is no pose to measure the
+    scan from, or the robot's own body blocks the way asked about (an A2's
+    lidar cannot see behind it). The message says which.
+    """
+
+
 class AIUnavailable(RobotError):
     """``bonicos.ai`` cannot run here at all.
 

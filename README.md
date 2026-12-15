@@ -14,7 +14,7 @@ from bonicos import BonicBot
 with BonicBot("192.168.1.50") as robot:
     robot.move_forward(speed=0.3, duration=2)
     robot.move_left_arm(shoulder=45, elbow=30)
-    print(robot.get_battery(), "V")
+    print(robot.get_battery(), "%")
 # motors stopped and the connection closed, even on an exception
 ```
 
@@ -68,7 +68,8 @@ hardware required.
 | **Navigation** | `go_to(x, y)`, `navigate_waypoints`, `cancel_goal`, `wait_for_goal`, `get_plan` |
 | **Mapping** | `enter_mapping_mode`, `start_mapping`, `save_map`, `list_maps`, `enter_navigation_mode` |
 | **Arms & grippers** | `move_left_arm`, `move_right_arm`, `set_servos`, `set_gripper`, `set_neck`, `get_servo_angles` |
-| **Sensors** | `get_position`, `get_battery`, `get_imu`, `get_servo_angles`, `wait_for_update` |
+| **Sequences** | `play_sequence("Wave")`, `wait_for_sequence`, `stop_sequence`, `list_sequences` — motions taught in the robot's Sequences tab |
+| **Sensors** | `get_position`, `get_battery`, `get_imu`, `get_distance(angle)` (lidar), `get_scan`, `wait_for_update` |
 | **Camera** | `get_camera_frame()` → BGR numpy arrays (needs `pip install bonicos[camera]`) |
 | **System** | `speak`, `run_agent` / `stop_agent`, `health`, session status and recovery |
 
@@ -93,9 +94,8 @@ calls are A series only — the S display shows preset expressions and refuses
 them. All of it needs the base stack up, and a robot with no face display
 answers with an error rather than pretending.
 
-Everything else in the table above is live. Vision pipelines (face/pose/object
-detection), autonomous exploration, and recorded sequences are not in this
-release.
+Everything else in the table above is live. Autonomous exploration is not in
+this release; object, face and pose detection are in `bonicos.ai` (API.md §9.1).
 
 > **On Lite robots** (`s1-lite`, `a2-lite`) navigation and mapping are not
 > stubs — they are absent, and raise `CommandError` rather than silently doing

@@ -44,10 +44,12 @@ python 01_connect_and_lifecycle.py
 | [`10_square_patrol_routine.py`](10_square_patrol_routine.py) | A combined routine tying motion + telemetry + speech together |
 | [`11_error_handling.py`](11_error_handling.py) | `ConnectionError`, `RobotDisconnected`, `CommandError`, `RobotError` |
 | [`12_ai_vision.py`](12_ai_vision.py) | `bonicos.ai`: a trained model, objects, faces, gestures, markers — **runs on the robot only** |
+| [`13_lidar_distance.py`](13_lidar_distance.py) | `get_distance(angle, width)`, `SensorUnavailable`; drive until 0.4 m from a wall |
+| [`14_sequences.py`](14_sequences.py) | `list_sequences`, `play_sequence` (wait, speed, `wait=False`), `wait_for_sequence` |
 
 ## Safety
 
-Scripts that drive the base or arms (`02`, `03`, `04`, `05`, `10`) pause on
+Scripts that drive the base or arms (`02`, `03`, `04`, `05`, `10`, `13`, `14`) pause on
 `input()` for you to press Enter before sending any actuating command —
 Ctrl+C to back out. `09_system_and_health.py` never calls
 `reconfig_wifi()` automatically — it can drop the robot off the network,

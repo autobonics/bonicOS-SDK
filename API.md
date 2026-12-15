@@ -86,7 +86,9 @@ print(robot.get_position())   # a real integrated pose, not a stub value
 ```
 
 Driving, arms, and telemetry all behave for real — `get_servo_angles()`
-converges the same way it would against hardware. Navigation and mapping
+converges the same way it would against hardware. The simulated lidar sees
+the `obstacles` you give it, so `get_distance()` and `get_scan()` work too;
+`lidar={"x": 0.103, "y": 0, "yaw": math.pi}` puts it where an A2's is. Navigation and mapping
 calls ack and do nothing (no Nav2/SLAM is simulated), the same as their
 **🔌 stub** counterparts on real firmware. There's no separate API to learn:
 every method on this page works identically against `BonicBot.simulated()`
@@ -386,7 +388,7 @@ program doesn't have to send the moves one by one.
 robot.play_sequence("Wave")                # waits until it has finished
 robot.play_sequence("wave", speed=1.5)     # names ignore case; 0.5–2.0, 1.0 as recorded
 robot.play_sequence("Dance", wait=False)   # carry on while it plays
-robot.say("Watch this!")
+robot.speak("Watch this!")
 robot.wait_for_sequence()
 ```
 
@@ -395,7 +397,7 @@ robot.wait_for_sequence()
 | `play_sequence(name, speed=None, *, wait=True, timeout=None)` | Play one of the robot's sequences, by name or id. It first moves from where the robot is to the sequence's first pose, plays, and stays in the last pose. `speed` overrides the speed saved with the sequence for this run (wheels in a sequence keep their recorded speed). Returns `True` when it played to the end, `False` if it was stopped early or `timeout` passed. Raises `CommandError` if the robot has no sequence of that name (the error lists the ones it has), two share the name, or the robot isn't ready to move (base session not running). |
 | `wait_for_sequence(timeout=None)` | After `wait=False`: wait for it to end. Same return values. |
 | `stop_sequence()` | Stop it where it is. `True` if one was playing. |
-| `list_sequences()` | The robot's sequences: `[{"name", "id", "speed", "duration"}]`, `duration` in seconds at speed 1. |
+| `list_sequences()` | The robot's sequences: `[{"name", "id", "speed", "duration"}]`, `duration` in seconds at the speed saved with it. |
 
 **One at a time.** A new sequence replaces the one playing. A sequence also
 stops when the program ends, and when the program moves something it is
@@ -656,6 +658,8 @@ rate.
 **dead-reckoned odometry** — it starts at zero and drifts, since with no map
 there is no map frame; good for relative movement, not for "where am I in the
 room". `get_imu()` depends on an IMU being fitted (a build option on Lite).
+`get_distance()` needs scans from the robot, so it raises `SensorUnavailable`
+on a robot that sends none.
 
 | Method | Description |
 |---|---|
@@ -664,6 +668,7 @@ room". `get_imu()` depends on an IMU being fitted (a build option on Lite).
 | `robot.get_battery() -> float` | State of charge (%), 0-100 on every transport (a robot's 0-1 fraction is scaled). |
 | `robot.get_imu() -> dict` | `{ax, ay, az, gx, gy, gz}`. |
 | `robot.get_distance_traveled(start=None) -> float` | Odometry-derived. |
+| `robot.get_distance(angle=0, width=10) -> float` | Metres from the robot's **centre** to the nearest thing the lidar sees in one direction. `angle` is degrees from straight ahead: 0 ahead, 90 left, -90 right, 180 behind (the same sign as `rotate_angle`). `width` is how wide a slice to look at, in degrees: the nearest reading within `width / 2` either side of `angle` counts — wider catches thin things like chair legs and is steadier, narrower points more exactly. Nothing in range that way (about 12 m) is `math.inf`, so `while robot.get_distance() > 0.5:` works in open space. Something too near the lidar to measure still counts, so a blocked way never reads as clear. The first call turns the scan on and waits up to a second for one. Raises `SensorUnavailable` when no scan comes (no lidar, or the base stack is off) or the robot's own body hides that direction — an **A2 cannot see behind itself**, roughly 145° to 200°. The lidar sees one flat slice at its own height, so low or overhanging things and glass can be missed. |
 | `robot.wait_for_update(timeout=1.0) -> bool` | Block until the next telemetry frame. |
 | `robot.wait_for_data(timeout=5.0) -> bool` | Block until first telemetry arrives after connect. |
 | `robot.subscribe(events)` | Narrow the telemetry stream (e.g. `["pose", "battery"]`). |
@@ -674,8 +679,8 @@ for an overlay nobody has open — so it lives behind its own pair of methods
 
 | Method | Description |
 |---|---|
-| `robot.sensors.get_scan() -> dict \| None` | Latest scan: `{"origin": {x, y, theta}, "angle_min", "angle_increment", "range_min", "range_max", "ranges"}`, in the **map** frame. Turns the stream on for you on first call, so expect `None` for a frame or two. Also `None` if the robot has no laser, or isn't localized — scans are only emitted once the map-frame transform exists. `ranges` entries are `None` where the beam got no return. |
-| `robot.sensors.get_scan_points() -> list[tuple[float, float]]` | The same scan flattened to map-frame `(x, y)` points with no-returns dropped — the convenient form for plotting, or for "is anything in front of me". |
+| `robot.sensors.get_scan() -> dict \| None` | Latest scan: `{"frame", "origin": {x, y, theta}, "angle_min", "angle_increment", "range_min", "range_max", "ranges"}`. `origin` is the scanner's own pose in `frame`: `"map"` while a map is loaded, `"odom"` otherwise (a robot from before the odom fallback leaves `frame` out and only scans once localized). Turns the stream on for you on first call, so expect `None` for a frame or two. Also `None` if the robot has no laser or its base stack is off. `ranges` entries are `None` where the beam got no return. For "how far is it in that direction", use `robot.get_distance()`. |
+| `robot.sensors.get_scan_points() -> list[tuple[float, float]]` | The same scan flattened to `(x, y)` points in the scan's frame with no-returns dropped — the convenient form for plotting, or for "is anything in front of me". |
 | `robot.sensors.set_scan_enabled(enabled=True) -> bool` | Turn the stream on/off explicitly. Turning it off only stops it if no other client wants it; disconnecting counts as turning it off, so a script that forgets doesn't leak. |
 
 **Recommended loop pattern** (from `bonic-architecture.md` §5 — never spins,
@@ -835,6 +840,7 @@ from bonicos import (
     ConnectionError,       # connect/handshake failed
     CommandError,          # the robot refused or failed — including "this robot can't"
     RobotDisconnected,     # link dropped mid-call
+    SensorUnavailable,     # get_distance(): no lidar scan, no pose, or a blind direction
 )
 from bonicos.ai import (   # §9.1
     AIUnavailable,         # AI cannot run here (simulator, laptop, missing runtime)
@@ -884,6 +890,29 @@ with BonicBot("192.168.1.50") as robot:
         robot.drive_distance(1.0)
         robot.rotate_angle(90)
     robot.speak("Patrol complete")
+```
+
+**Stop before a wall, then look around**
+
+```python
+import math
+from bonicos import BonicBot
+
+with BonicBot() as robot:
+    while robot.get_distance() > 0.4:       # metres to the nearest thing ahead
+        robot.drive(linear_x=0.15)
+        robot.wait_for_update()
+    robot.stop()
+    left, right = robot.get_distance(90), robot.get_distance(-90)
+    robot.rotate_angle(90 if left > right else -90)   # turn to the more open side
+```
+
+**Play a taught motion**
+
+```python
+with BonicBot() as robot:
+    print(robot.list_sequences())     # [{"name": "Wave", "id": ..., "speed": 1.0, "duration": 4.2}, ...]
+    robot.play_sequence("Wave")       # waits until it has finished
 ```
 
 **Navigate to a saved place, then gesture**

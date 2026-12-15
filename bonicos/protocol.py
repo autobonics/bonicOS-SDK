@@ -240,19 +240,20 @@ EVENT_SPEAK_STATUS = "speak_status"
 #: started it.
 EVENT_SEQUENCE_STATUS = "sequence_status"
 
-#: Downsampled laser scan, already transformed into the **map** frame:
-#: ``{"origin": {"x", "y", "theta"}, "angle_min", "angle_increment",
-#: "range_min", "range_max", "ranges": [float | None, ...]}``. ``origin`` is
-#: where the scanner is in the map, and ``angle_increment`` is the EFFECTIVE
+#: Downsampled laser scan: ``{"frame", "origin": {"x", "y", "theta"},
+#: "angle_min", "angle_increment", "range_min", "range_max",
+#: "ranges": [float | None, ...]}``. ``origin`` is the scanner's pose in the
+#: world frame ``frame`` names (``"map"`` while a map session runs, ``"odom"``
+#: otherwise; missing on older robots, meaning map), and
+#: ``angle_increment`` is the EFFECTIVE
 #: step after downsampling, so a client places point *i* without knowing the
 #: stride. ``None`` entries are inf/NaN "no return" readings (not
 #: JSON-serialisable, and a caller has to skip them either way).
 #:
-#: Two things make this unlike every other telemetry event. It is subscribed
-#: **on demand only** — see ``CMD_SET_SCAN_ENABLED``; nothing arrives until
-#: someone asks. And it is emitted only while the robot is **localized**,
-#: because the map-frame transform is what the payload is expressed in and
-#: drawing these at the origin would be worse than drawing nothing.
+#: Unlike every other telemetry event it is subscribed **on demand only** —
+#: see ``CMD_SET_SCAN_ENABLED``; nothing arrives until someone asks. With no
+#: world frame at all (base stack down) nothing is sent, since drawing these
+#: at the origin would be worse than drawing nothing.
 EVENT_SCAN = "scan"
 
 #: Current mapping/navigation session state, pushed on every transition by

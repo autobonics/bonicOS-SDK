@@ -1,4 +1,4 @@
-"""Sequences (API.md §7a): taught motions, played by the robot itself."""
+"""Sequences (API.md §5a): taught motions, played by the robot itself."""
 
 from __future__ import annotations
 

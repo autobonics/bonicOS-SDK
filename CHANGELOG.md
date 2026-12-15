@@ -4,10 +4,11 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
-## [1.3.0] — unreleased
+## [1.3.0] — 2026-12-16
 
-Needs robot_app with sequences (bonicos-2.x `play-sequence`); an older robot
-answers these commands with an unknown-command error.
+Sequences need robot_app with sequences (bonicos-2.x `play-sequence`); an
+older robot answers those commands with an unknown-command error.
+`get_distance()` works with any robot_app that sends `scan`.
 
 ### Added
 
@@ -16,12 +17,33 @@ answers these commands with an unknown-command error.
   motions taught in the robot's Sequences tab. The robot plays them itself.
   Also `robot.sequences.*`, `protocol.CMD_PLAY_SEQUENCE` and friends, and the
   `sequence_status` event.
+- **`robot.get_distance(angle=0, width=10)`**: metres from the robot's
+  centre to the nearest thing the lidar sees in a direction (0 ahead, 90
+  left, -90 right, 180 behind), looking `width` degrees wide; `math.inf`
+  if nothing is in range, so comparisons keep working in open space. It
+  turns the scan on and waits for one, and never uses a scan from a stream
+  that has stopped. It measures from the pose in the scan's own frame, so it
+  is right with or without a map, and works out the lidar's mount (A2's is
+  backwards and 0.103 m forward) from the scan. Readings too near to
+  measure still count, so a blocked way never reads as clear; readings of
+  the robot's own body don't, and a direction the body hides raises
+  `SensorUnavailable` (an A2 cannot see behind itself — checked on a real
+  A2 Pro). `BonicBot.simulated(lidar=...)` places the simulated lidar.
+- **`SensorUnavailable`**, a `RobotError`: `get_distance()` got no scan, no
+  pose to measure from, or asked about a direction the robot cannot see.
+- **The simulator has a lidar.** `SimTransport` casts 360 rays at its
+  obstacles ten times a second, once something turns the scan on, and sends
+  the robot's `scan` event, so `get_scan()`, `get_scan_points()` and
+  `get_distance()` work there. The host says where the lidar is mounted, and
+  where the robot's own body is in its view, with `SimTransport(lidar={...})`.
 - **The simulator plays sequences** the host hands it with
   `SimTransport.set_sequences(...)`, at real servo speed, with the same
   stopping rules as a robot.
 
 ### Fixed
 
+- **`sensors.get_scan()` after `set_scan_enabled(False)`** turns the stream
+  back on. It used to go on returning the last scan from before it stopped.
 - **`drive_distance()` and `rotate_angle()` end where they were asked to.**
   They used to stop as soon as they were within 2 cm / 1 degree, at full
   speed, so every leg ended a little short and the error added up: two

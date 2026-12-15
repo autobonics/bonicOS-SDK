@@ -128,6 +128,51 @@ class _Obstacle(NamedTuple):
         xr, yr = self.to_local(x, y)
         return abs(xr) <= self.hx + inflate and abs(yr) <= self.hy + inflate
 
+    def ray_hit(self, x: float, y: float, dx: float, dy: float) -> Optional[float]:
+        """How far along the unit ray from world ``(x, y)`` heading
+        ``(dx, dy)`` it first meets this box, or ``None`` if it misses."""
+        ox, oy = self.to_local(x, y)
+        return self.local_ray_hit(ox, oy, dx, dy)
+
+    def local_ray_hit(
+        self, ox: float, oy: float, dx: float, dy: float
+    ) -> Optional[float]:
+        """`ray_hit` with the start already in this box's frame — a scan
+        moves it there once per box, not once per ray.
+
+        The slab test, in the box's own frame where the box is axis-aligned.
+        A ray that starts inside the box hits at 0, which is what a lidar
+        pressed against a wall reads (too near to measure).
+        """
+        rx = dx * self.cos_t + dy * self.sin_t
+        ry = -dx * self.sin_t + dy * self.cos_t
+        near, far = -math.inf, math.inf
+        for o, r, h in ((ox, rx, self.hx), (oy, ry, self.hy)):
+            if abs(r) < 1e-12:
+                if abs(o) > h:
+                    return None  # parallel to this slab and outside it
+                continue
+            t1, t2 = (-h - o) / r, (h - o) / r
+            if t1 > t2:
+                t1, t2 = t2, t1
+            near, far = max(near, t1), min(far, t2)
+            if near > far:
+                return None
+        if far < 0:
+            return None  # the box is behind the ray
+        return max(near, 0.0)
+
+
+#: The simulated lidar when the host does not say where the robot's is: at the
+#: turning centre, facing forward, with the RPLidar C1's range. The host passes
+#: the real mount per series (``lidar=``); A2's is 0.103 m forward, turned 180°.
+DEFAULT_LIDAR = {"x": 0.0, "y": 0.0, "yaw": 0.0,
+                 "rangeMin": 0.05, "rangeMax": 12.0, "rays": 360, "blocked": []}
+
+#: The robot sends a scan about every 0.1 s (the C1 spins at 10 Hz).
+SCAN_PERIOD_S = 0.1
+_TAU = 2.0 * math.pi
+
 
 #: Circular footprint used for collision (dev/SIMULATOR.md §3.1) and for inflating the
 #: planner's occupancy grid so the planner can treat the robot as a point
@@ -265,6 +310,7 @@ class SimTransport(MockTransport):
         obstacles: Optional[Sequence[dict]] = None,
         radius: float = ROBOT_RADIUS,
         cameras: Optional[Sequence[str]] = None,
+        lidar: Optional[dict] = None,
     ) -> None:
         """A fully-capable simulated robot.
 
@@ -276,6 +322,17 @@ class SimTransport(MockTransport):
         "sizeY", ...}``, world metres) fixed for this transport's lifetime —
         see dev/SIMULATOR.md §6. They are what `nav_goal` plans around
         and what manual `drive()` collides with.
+
+        ``lidar`` is where the robot's lidar sits and what it can see:
+        ``{"x", "y", "yaw", "rangeMin", "rangeMax", "rays", "blocked"}``
+        (metres forward and left of the turning centre, radians, metres, ray
+        count), any key left out taking ``DEFAULT_LIDAR``'s value.
+        ``blocked`` is where the robot's own body is in its view:
+        ``[{"from", "to", "range"}]``, degrees counter-clockwise in the
+        sensor's own frame (0 where it faces) and the distance the body
+        reads at, as on the real robot. The simulated lidar casts
+        its rays at the ``obstacles`` and sends ``scan`` like a robot does,
+        only after something turns it on (``set_scan_enabled``).
 
         There is no ``model`` parameter: capability is not modelled anywhere in
         the SDK (PROTOCOL.md §3.1), so there is nothing for a model name to
@@ -403,6 +460,25 @@ class SimTransport(MockTransport):
         self._wheel_separation = _seqs.DEFAULT_WHEEL_SEPARATION_M
         self._sequence_play: Optional[_seqs.SimSequencePlay] = None
         self._sequence_count = 0
+
+        # --- lidar: rays cast at the obstacles, sent as `scan` only while
+        # --- turned on, like the robot's on-demand /scan.
+        mount = {**DEFAULT_LIDAR, **(lidar or {})}
+        self._lidar_x = float(mount["x"])
+        self._lidar_y = float(mount["y"])
+        self._lidar_yaw = float(mount["yaw"])
+        self._lidar_range_min = float(mount["rangeMin"])
+        self._lidar_range_max = float(mount["rangeMax"])
+        self._lidar_rays = max(1, int(mount["rays"]))
+        #: Where the robot's own body is in the lidar's view, as
+        #: (from, to, range) — radians counter-clockwise in the sensor's own
+        #: frame, and how far away the body reads there.
+        self._lidar_blocked = [
+            (math.radians(float(b["from"])), math.radians(float(b["to"])), float(b["range"]))
+            for b in (mount.get("blocked") or [])
+        ]
+        self._scan_enabled = False
+        self._last_scan_at: Optional[float] = None
 
         self._publish_pose_and_odom()
         self._publish_joint_states()
@@ -807,6 +883,77 @@ class SimTransport(MockTransport):
         self._publish_imu(dt)
         self._advance_speech()
         self._maybe_render_camera()
+        self._maybe_publish_scan(now)
+
+    # --- lidar ---------------------------------------------------------------
+
+    def _maybe_publish_scan(self, now: float) -> None:
+        """Send a `scan` at the robot's rate while one is wanted."""
+        if not self._scan_enabled:
+            return
+        if self._last_scan_at is not None and now - self._last_scan_at < SCAN_PERIOD_S:
+            return
+        self._last_scan_at = now
+        self.set_telemetry(protocol.EVENT_SCAN, self._cast_scan())
+
+    def _cast_scan(self) -> dict:
+        """One revolution of the simulated lidar, in the robot's wire shape.
+
+        The sensor's pose is the robot's pose plus the mount, exactly as the
+        robot resolves it through TF. Rays run counter-clockwise from -pi,
+        in the sensor's own frame — so with A2's backwards mount, ray 0
+        points forward, as on the real robot. Nothing in range (or a ray
+        that starts inside a box) is ``None``, the robot's "no return".
+        """
+        c, s = math.cos(self._theta), math.sin(self._theta)
+        sx = self._x + self._lidar_x * c - self._lidar_y * s
+        sy = self._y + self._lidar_x * s + self._lidar_y * c
+        syaw = _wrap_angle(self._theta + self._lidar_yaw)
+        step = 2.0 * math.pi / self._lidar_rays
+        angle_min = -math.pi
+        # Only boxes the lidar could reach, each with the sensor already in
+        # its own frame: this runs ten times a second inside Pyodide.
+        reach = self._lidar_range_max
+        nearby = []
+        for obs in self._obstacles:
+            if math.hypot(obs.cx - sx, obs.cy - sy) - math.hypot(obs.hx, obs.hy) > reach:
+                continue
+            ox, oy = obs.to_local(sx, sy)
+            nearby.append((obs, ox, oy))
+        ranges: List[Optional[float]] = []
+        for i in range(self._lidar_rays):
+            a = syaw + angle_min + i * step
+            dx, dy = math.cos(a), math.sin(a)
+            nearest: Optional[float] = None
+            for obs, ox, oy in nearby:
+                hit = obs.local_ray_hit(ox, oy, dx, dy)
+                if hit is not None and (nearest is None or hit < nearest):
+                    nearest = hit
+            rel = angle_min + i * step
+            for start, end, body in self._lidar_blocked:
+                # Counter-clockwise from `start`, so a span may cross ±180°.
+                if (rel - start) % _TAU <= (end - start) % _TAU \
+                        and (nearest is None or body < nearest):
+                    nearest = body
+            # Under range_min is still reported, as the real driver does (an
+            # A2 reads its own body at 4-6 cm with range_min 0.15); a ray
+            # starting inside a box has no return at all.
+            if nearest is None or nearest <= 0 or nearest > self._lidar_range_max:
+                ranges.append(None)
+            else:
+                ranges.append(round(nearest, 3))
+        return {
+            # No localizer here: pose and odom are the same numbers, so the
+            # frame only follows whether a mapping or navigation session is
+            # running — what puts a `map` frame on a robot.
+            "frame": "odom" if self._nav_mode == "idle" else "map",
+            "origin": {"x": sx, "y": sy, "theta": syaw},
+            "angle_min": angle_min,
+            "angle_increment": step,
+            "range_min": self._lidar_range_min,
+            "range_max": self._lidar_range_max,
+            "ranges": ranges,
+        }
 
     def _integrate_drive(self, dt: float) -> None:
         if self._linear_x == 0.0 and self._angular_z == 0.0:
@@ -1830,6 +1977,14 @@ class SimTransport(MockTransport):
             playing = self._sequence_play is not None
             self._end_sequence(protocol.SEQUENCE_STOPPED, "stopped by stop_sequence")
             return {"ok": True, "stopped": playing}
+
+        if cmd_type == protocol.CMD_SET_SCAN_ENABLED:
+            # One program is the only client here, so its say is final.
+            self._scan_enabled = bool(msg.get("enabled", True))
+            if self._scan_enabled:
+                self._last_scan_at = None  # the first scan comes at once
+                self._maybe_publish_scan(time.monotonic())
+            return {"ok": True, "enabled": self._scan_enabled}
 
         if cmd_type == protocol.CMD_RUN_AGENT:
             # No agent can run here, and acking one that isn't would let a

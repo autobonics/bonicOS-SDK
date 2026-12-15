@@ -11,6 +11,7 @@ from .exceptions import (
     ConnectionError,
     RobotDisconnected,
     RobotError,
+    SensorUnavailable,
 )
 from .protocol import PROTOCOL_VERSION
 from .robot import BonicBot, use_transport
@@ -27,6 +28,7 @@ __all__ = [
     "ConnectionError",
     "CommandError",
     "RobotDisconnected",
+    "SensorUnavailable",
     "PROTOCOL_VERSION",
     "__version__",
 ]

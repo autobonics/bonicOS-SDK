@@ -183,6 +183,7 @@ class BonicBot:
         obstacles: Optional[Sequence[dict]] = None,
         radius: Optional[float] = None,
         cameras: Optional[Sequence[str]] = None,
+        lidar: Optional[dict] = None,
     ) -> "BonicBot":
         """A fake robot in one line, for trying the SDK with no hardware.
 
@@ -219,6 +220,10 @@ class BonicBot:
         ``obstacles`` are axis-aligned footprints (``{"x", "y", "sizeX",
         "sizeY"}``, world metres) for ``go_to``/``drive`` to navigate
         around and collide with — see :class:`~bonicos.transports.sim.SimTransport`.
+        The simulated lidar sees them too (``get_distance``, ``get_scan``);
+        ``lidar`` says where it is mounted, e.g. an A2's
+        ``{"x": 0.103, "y": 0, "yaw": math.pi}``, and by default it sits at
+        the turning centre facing forward.
 
         There is no ``model`` parameter, and no simulated "lite" robot: the
         SDK models no capability at all (PROTOCOL.md §3.1), so there is
@@ -239,6 +244,8 @@ class BonicBot:
             extra["radius"] = radius
         if cameras is not None:
             extra["cameras"] = cameras
+        if lidar is not None:
+            extra["lidar"] = lidar
         use_transport(SimTransport(joints=joints, obstacles=obstacles, **extra))
         return cls()
 
@@ -614,7 +621,7 @@ class BonicBot:
     def stop_agent(self) -> bool:
         return self.system.stop_agent()
 
-    # --- sequences (API.md §7a) ------------------------------------------------
+    # --- sequences (API.md §5a) ------------------------------------------------
 
     def list_sequences(self) -> List[Dict[str, Any]]:
         return self.sequences.list_sequences()
@@ -657,6 +664,9 @@ class BonicBot:
 
     def get_distance_traveled(self, start: Optional[Any] = None) -> float:
         return self.sensors.get_distance_traveled(start)
+
+    def get_distance(self, angle: float = 0.0, width: float = 10.0) -> float:
+        return self.sensors.get_distance(angle, width)
 
     def wait_for_update(self, timeout: float = 1.0) -> bool:
         return self.sensors.wait_for_update(timeout)

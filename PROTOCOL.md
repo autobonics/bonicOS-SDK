@@ -720,7 +720,7 @@ shapes come from `robot_app/ros/bridge_base.py`.
 | `map` | `info:{...}, data_b64` (zlib) | `get_map()` (cached, replayed on auth) |
 | `costmap` | `info:{...}, data_b64` | cached, replayed on auth |
 | `plan` | `points:[[x,y],...]` | `get_plan()` |
-| `scan` | `origin:{x,y,theta}, angle_min, angle_increment, range_min, range_max, ranges:[float\|null]` | `sensors.get_scan()`, `get_scan_points()` (**on demand** — see `set_scan_enabled`) |
+| `scan` | `frame, origin:{x,y,theta}, angle_min, angle_increment, range_min, range_max, ranges:[float\|null]` | `sensors.get_scan()`, `get_scan_points()`, `get_distance()` (**on demand** — see `set_scan_enabled`) |
 | `nav_status` | `status: idle\|navigating\|succeeded\|failed\|canceled`, `goal_id?`, `distance_to_goal?` | `wait_for_goal()`, `get_nav_status()` |
 | `dock_status` | `status: navigating\|succeeded\|failed\|canceled`, `goal_id`, `error?`, `error_code?` | `wait_for_dock()`, `get_dock_status()`, `get_dock_result()` |
 | `speak_status` | `speak_id`, `status: finished\|failed`, `error?` | `speak(wait=True)`, `wait_for_speech()` (sent only to the client whose `speak` it ends — §5.6) |
@@ -732,10 +732,13 @@ shapes come from `robot_app/ros/bridge_base.py`.
 **`scan` is unlike every other telemetry event, in two ways.** It is
 subscribed **on demand only** — nothing arrives until a client sends
 `set_scan_enabled` (§5.7), so a `None` from `get_scan()` may just mean nobody
-asked. And it is emitted only while the robot is **localized**: the payload is
-expressed in the map frame, so without a map→scanner transform there is no
-correct place to draw the points, and drawing them at the origin would be worse
-than drawing nothing. `ranges` is downsampled, and `angle_increment` is the
+asked. And `origin` is the scanner's pose in a world frame named by `frame`:
+`map` while a mapping or navigation session owns map→odom, `odom` otherwise.
+odom drifts and has nothing to do with any saved map, so a client must only
+draw a scan in a view using the same frame, and measures it from the pose in
+that frame (`pose` for `map`, `odom` for `odom`). With neither transform (base
+stack down) nothing is sent. A robot_app from before the odom fallback sends no
+`frame` and scans only while localized, so a missing `frame` means `map`. `ranges` is downsampled, and `angle_increment` is the
 *effective* step after downsampling so a client places point *i* without
 knowing the stride; `null` entries are inf/NaN "no return" readings.
 
