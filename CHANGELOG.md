@@ -47,7 +47,7 @@ simulator.
   runs. A program that read `capabilities().get("bonicos")` reads
   `capabilities().get("interface")` instead. The simulator reports it under
   the same name.
-- The documentation calls the robot's screen app **bonicOS-interface**.
+- The documentation calls the robot's interface app **bonicOS-interface**.
 
 ## [1.1.2] — 2026-10-05
 
