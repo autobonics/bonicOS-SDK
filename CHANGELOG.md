@@ -26,10 +26,13 @@ answers these commands with an unknown-command error.
   They used to stop as soon as they were within 2 cm / 1 degree, at full
   speed, so every leg ended a little short and the error added up: two
   squares of `rotate_angle(90)` ended almost 6 degrees off on the simulator.
-  They now slow down over the last 10 cm / 15 degrees (never under 5 cm/s /
+  They now slow down over the last 15 cm / 15 degrees (never under 3 cm/s /
   8 degrees/s, so a real base keeps moving) and stop at the odometry reading
-  nearest the target. The same program now ends within a few hundredths of a
-  degree. Legs take a little longer, about 0.6 s each.
+  nearest the target. On the simulator the same program now ends within a
+  few hundredths of a degree. On a real A2 Pro the base used to roll on
+  after the stop: four 90 degree turns ended 30-40 degrees off and a 0.2 m
+  drive went about 0.27 m; now it is within 3 degrees and 3 mm. A drive
+  takes about a second longer.
 
 ## [1.2.2] — 2026-12-13
 

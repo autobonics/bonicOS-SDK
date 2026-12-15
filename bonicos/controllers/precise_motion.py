@@ -36,9 +36,12 @@ class PreciseMotionController(ControllerBase):
     # Over the last stretch the commanded speed falls in proportion to what is
     # left, down to a floor that a real base still moves at (below it the
     # motors stall and the leg would only end by timeout).
-    DISTANCE_SLOWDOWN_M = 0.10
+    DISTANCE_SLOWDOWN_M = 0.15
     ANGLE_SLOWDOWN_DEG = 15.0
-    MIN_LINEAR_SPEED = 0.05  # m/s
+    # Measured on an A2 Pro (2026-12-16): at 5 cm/s the base still rolled
+    # about 2 cm on after the stop; at 3 cm/s it stops within 1-3 mm. Turns
+    # were already within half a degree at 8 deg/s, and slower bought nothing.
+    MIN_LINEAR_SPEED = 0.03  # m/s
     MIN_ANGULAR_SPEED_DEG = 8.0  # deg/s
     ODOM_WAIT_TIMEOUT_S = 5.0
     _UPDATE_POLL_TIMEOUT_S = 0.2

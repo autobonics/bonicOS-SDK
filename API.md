@@ -160,8 +160,8 @@ precision in teaching material.
 | `robot.drive_and_rotate(meters, degrees, speed=0.3, turn_speed=45.0, timeout=30.0) -> bool` | Drive then rotate. |
 | `robot.draw_square(side_m, speed=0.3, turn_speed=45.0) -> bool` | Convenience pattern. |
 
-`drive_distance()` and `rotate_angle()` slow down over the last 10 cm or 15°
-(not below 5 cm/s or 8°/s) and stop at the odometry reading nearest the
+`drive_distance()` and `rotate_angle()` slow down over the last 15 cm or 15°
+(not below 3 cm/s or 8°/s) and stop at the odometry reading nearest the
 target, so repeated legs don't build up error.
 
 Command queue (build a routine, then run it):
