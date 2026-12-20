@@ -1281,3 +1281,40 @@ def test_off_axis_goal_arrives_when_spun_without_sleep(sim: SimTransport) -> Non
             break
     assert sim._nav_state == "succeeded"
     assert math.hypot(sim._x - 0.6, sim._y - 0.5) < 0.15
+
+
+def test_waypoints_ending_where_they_start_drive_the_whole_loop(sim: SimTransport) -> None:
+    # A patrol that comes home is 0 m from its goal before it moves: it must
+    # still drive every leg (it used to "succeed" on the first tick, unmoved).
+    robot = FakeRobot(sim)
+    loop = [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)]
+    seen_far = False
+    robot.nav.navigate_waypoints(loop, wait=False)
+    start = time.monotonic()
+    while time.monotonic() - start < 40.0:
+        sim.wait_for_update(0.2)
+        pos = robot.sensors.get_position()
+        if math.hypot(pos["x"] - 1.0, pos["y"] - 1.0) < 0.3:
+            seen_far = True
+        if robot.nav.get_nav_status() in ("succeeded", "failed", "canceled"):
+            break
+    assert robot.nav.get_nav_status() == "succeeded"
+    assert seen_far, "never reached the loop's far corner"
+    pos = robot.sensors.get_position()
+    assert math.hypot(pos["x"], pos["y"]) < 0.2
+
+
+def test_a_browser_frame_is_copied_whole_not_byte_by_byte() -> None:
+    # Pyodide hands a provider's pixels over as a JS Uint8Array proxy, whose
+    # to_bytes() copies in one go; bytes() on it walks it element by element.
+    from bonicos.transports.sim import _frame_bytes
+
+    class JsBuffer:
+        def to_bytes(self) -> bytes:
+            return b"\x01\x02\x03"
+
+        def __iter__(self):
+            raise AssertionError("copied one byte at a time")
+
+    assert _frame_bytes(JsBuffer()) == b"\x01\x02\x03"
+    assert _frame_bytes(bytearray(b"\x04\x05")) == b"\x04\x05"

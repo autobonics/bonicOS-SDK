@@ -4,6 +4,22 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
+## [1.3.1] — 2026-12-21
+
+Simulator fixes only; nothing changes on a robot.
+
+### Fixed
+
+- **A waypoint route that ends where it starts** (a patrol loop) finished
+  at once in the simulator, without moving: arrival was measured straight to
+  the last point, which is where the robot already was. It is now measured
+  along the path that is left.
+- **The camera slowed the browser simulator's motion.** Each frame from a
+  browser frame provider was copied into Python one byte at a time (113 ms
+  for 640 × 480), every tick the camera was on, so `rotate_angle` and
+  `drive_distance` ran their control at a tenth of the rate and overshot
+  (a turn there and back ended 4° off). Frames are now copied whole (1 ms).
+
 ## [1.3.0] — 2026-12-16
 
 Sequences need robot_app with sequences (bonicos-2.x `play-sequence`); an

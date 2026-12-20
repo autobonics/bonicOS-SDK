@@ -273,6 +273,18 @@ def _speak_refusal(msg: dict) -> Optional[str]:
     return None
 
 
+def _frame_bytes(data) -> bytes:
+    """A frame provider's pixels as bytes. In Pyodide the browser hands over a
+    JavaScript Uint8Array: `bytes()` copies that one element at a time (113 ms
+    for a 640 x 480 frame, measured 2026-12-21), and with the camera on that
+    ran every tick, so the robot's turns ran at a tenth of their rate and
+    overshot. `to_bytes()` copies it whole (1 ms)."""
+    to_bytes = getattr(data, "to_bytes", None)
+    if callable(to_bytes) and not isinstance(data, int):
+        return bytes(to_bytes())
+    return bytes(data)
+
+
 class SimTransport(MockTransport):
     """A simulated BonicBot: differential-drive pose + ramped servos.
 
@@ -675,7 +687,7 @@ class SimTransport(MockTransport):
             if result is None:
                 continue
             bgr_bytes, width, height = result
-            self._frames[name] = (bytes(bgr_bytes), int(width), int(height))
+            self._frames[name] = (_frame_bytes(bgr_bytes), int(width), int(height))
 
     # --- sequences (dev/SIMULATOR.md §3.8) ------------------------------------
 
@@ -1433,7 +1445,7 @@ class SimTransport(MockTransport):
     def _pursue_path(self, dt: float) -> None:
         path = self._nav_path
         goal_x, goal_y = path[-1]
-        dist_to_goal = math.hypot(goal_x - self._x, goal_y - self._y)
+        straight_to_goal = math.hypot(goal_x - self._x, goal_y - self._y)
 
         # 1. Where is the robot ON the path? A projection onto the nearest
         # SEGMENT, not the nearest vertex — searched forward only, so the
@@ -1451,6 +1463,11 @@ class SimTransport(MockTransport):
         # straight line and the robot arrives anyway.
         seg_i, seg_t = self._project_onto_path()
         self._nav_path_index = seg_i
+        # How far is left ALONG the path, not as the crow flies: a waypoint
+        # route that ends where it started (a patrol loop) is 0 m from its
+        # goal before it has moved, and measuring straight there "arrived"
+        # on the first tick without driving at all (found 2026-12-21).
+        dist_to_goal = max(straight_to_goal, self._path_left(seg_i, seg_t))
 
         # 2. Carrot: `lookahead` metres further along the path FROM THE
         # ROBOT'S OWN PROJECTION, so it advances as the robot does. That is
@@ -1500,6 +1517,20 @@ class SimTransport(MockTransport):
             self._publish_nav_status("aligning", dist_to_goal)
         else:
             self._publish_nav_status("moving", dist_to_goal)
+
+    def _path_left(self, seg_i: int, seg_t: float) -> float:
+        """Metres of path from the robot's projection at ``(seg_i, seg_t)``
+        to the path's end."""
+        path = self._nav_path
+        if seg_i >= len(path) - 1:
+            return 0.0
+        ax, ay = path[seg_i]
+        bx, by = path[seg_i + 1]
+        left = math.hypot(bx - ax, by - ay) * (1.0 - seg_t)
+        for i in range(seg_i + 1, len(path) - 1):
+            (px, py), (qx, qy) = path[i], path[i + 1]
+            left += math.hypot(qx - px, qy - py)
+        return left
 
     def _project_onto_path(self) -> Tuple[int, float]:
         """Closest point on the path to the robot, as ``(segment index, t)``
