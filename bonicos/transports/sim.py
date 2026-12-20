@@ -227,6 +227,10 @@ LOOKAHEAD_MAX = 0.90  # m
 LOOKAHEAD_GAIN = 1.50  # s  (lookahead = v * gain, clamped)
 CURVATURE_GAIN = 0.60
 GOAL_TOLERANCE = 0.10  # m
+# How far past the end of the robot's current path segment (and the next) to
+# look for where it is now: well beyond one tick's travel, short of any loop
+# back to the start.
+PROJECTION_WINDOW_M = 1.0
 YAW_TOLERANCE = 0.10  # rad
 ALIGN_THRESHOLD = 1.05  # rad (~60 deg) — rotate in place first
 
@@ -1550,11 +1554,21 @@ class SimTransport(MockTransport):
             return 0, 0.0
         start = min(self._nav_path_index, len(path) - 2)
         best_i, best_t, best_d = start, 0.0, float("inf")
+        # Path beyond the end of the current segment searched so far.
+        beyond = 0.0
         for i in range(start, len(path) - 1):
+            # Only the current segment, the next, and what follows them up to
+            # PROJECTION_WINDOW_M: a route that comes back past where it
+            # started (a patrol loop) has a later segment right next to the
+            # robot, and jumping to it "arrived" after 6 cm.
+            if i > start + 1 and beyond > PROJECTION_WINDOW_M:
+                break
             ax, ay = path[i]
             bx, by = path[i + 1]
             vx, vy = bx - ax, by - ay
             seg_sq = vx * vx + vy * vy
+            if i > start:
+                beyond += math.sqrt(seg_sq)
             # Degenerate segment (duplicate points survive smoothing): the
             # projection is the vertex itself, and dividing would blow up.
             t = (

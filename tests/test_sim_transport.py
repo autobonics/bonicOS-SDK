@@ -1287,14 +1287,16 @@ def test_waypoints_ending_where_they_start_drive_the_whole_loop(sim: SimTranspor
     # A patrol that comes home is 0 m from its goal before it moves: it must
     # still drive every leg (it used to "succeed" on the first tick, unmoved).
     robot = FakeRobot(sim)
-    loop = [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)]
+    # Heads north first while facing east, and comes home along the x axis:
+    # the last leg passes right by the robot while it turns to set off.
+    loop = [(0.0, 2.0), (1.5, 2.0), (1.5, 0.0), (0.0, 0.0)]
     seen_far = False
     robot.nav.navigate_waypoints(loop, wait=False)
     start = time.monotonic()
     while time.monotonic() - start < 40.0:
         sim.wait_for_update(0.2)
         pos = robot.sensors.get_position()
-        if math.hypot(pos["x"] - 1.0, pos["y"] - 1.0) < 0.3:
+        if math.hypot(pos["x"] - 1.5, pos["y"] - 2.0) < 0.3:
             seen_far = True
         if robot.nav.get_nav_status() in ("succeeded", "failed", "canceled"):
             break
