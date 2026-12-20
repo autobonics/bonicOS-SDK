@@ -12,8 +12,9 @@ Simulator fixes only; nothing changes on a robot.
 
 - **A waypoint route that ends where it starts** (a patrol loop) finished
   at once in the simulator, without moving: arrival was measured straight to
-  the last point, which is where the robot already was. It is now measured
-  along the path that is left.
+  the last point, which is where the robot already was, and the robot's
+  place on the path could jump to a last leg running past the start. It is
+  now measured along the path that is left, and looked for only just ahead.
 - **The camera slowed the browser simulator's motion.** Each frame from a
   browser frame provider was copied into Python one byte at a time (113 ms
   for 640 × 480), every tick the camera was on, so `rotate_angle` and
