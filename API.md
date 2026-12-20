@@ -309,7 +309,7 @@ a joint name that is not a `ServoID`.
 | `robot.move_left_arm(shoulder, elbow, wait=True, duration=1.0, timeout=None) -> bool` | Left arm shorthand. |
 | `robot.move_right_arm(shoulder, elbow, wait=True, duration=1.0, timeout=None) -> bool` | Right arm shorthand. |
 | `robot.set_grippers(left, right) -> bool` | Both grippers (degrees). |
-| `robot.open_grippers() / close_grippers() -> bool` | Convenience. Command +60°/−45°, the range valid on every series (fixed 2026-09-04: these were ±90°, which no robot can reach — the command got clamped and then `wait=True` timed out waiting for a target that doesn't exist). |
+| `robot.open_grippers() / close_grippers() -> bool` | Convenience. Command +60°/−45°, the range valid on every series (fixed 2026-09-04: these were ±90°, which no robot can reach — the command got clamped and then `wait=True` timed out waiting for a target that doesn't exist). Closing on something stops the gripper short of −45°: once the move's time is up, a gripper that has stopped still counts as closed and this returns `True`. In the browser simulator the fingers stop on a mission's objects the same way, and the object is held. |
 | `robot.set_neck(yaw) -> bool` / `robot.look_left/right/center() -> bool` | Neck yaw. |
 | `robot.reset_servos() -> bool` | Every joint **this robot has** to neutral (0°). |
 | `robot.set_single_servo(joint, angle) -> bool` | One joint by name, without waiting for it to arrive. A joint in the registry moves through its controller group, like `set_servos`; direct addressing of a joint no group covers is still a **🔌 stub**. |

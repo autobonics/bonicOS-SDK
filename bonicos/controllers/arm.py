@@ -51,6 +51,16 @@ class ArmController(ControllerBase):
     #: this API boundary is degrees.
     CONVERGENCE_TOLERANCE_DEG = 8.6  # math.degrees(0.15)
 
+    #: A gripper that closes on something stops short of its target and
+    #: never converges. Once its move time is up, a gripper that moved at
+    #: least ``GRIPPER_STALL_MOVED_DEG`` towards its target and then stayed
+    #: within ``GRIPPER_STALL_DEG`` for ``GRIPPER_STALL_S`` counts as there:
+    #: it is holding something.
+    GRIPPER_STALL_MOVED_DEG = 5.0
+    GRIPPER_STALL_DEG = 1.0
+    GRIPPER_STALL_S = 0.3
+    _GRIPPER_KEYS = frozenset({ServoID.LEFT_GRIPPER.value, ServoID.RIGHT_GRIPPER.value})
+
     #: Pacing while polling for convergence.
     _UPDATE_POLL_TIMEOUT_S = 0.2
 
@@ -310,7 +320,7 @@ class ArmController(ControllerBase):
                 self._DEFAULT_TIMEOUT_MIN_S,
             )
         )
-        return self._wait_for_convergence(targets, effective_timeout)
+        return self._wait_for_convergence(targets, effective_timeout, settle_after=duration)
 
     @staticmethod
     def _unsupported_keys(result: dict) -> set:
@@ -356,10 +366,14 @@ class ArmController(ControllerBase):
             )
 
     def _wait_for_convergence(
-        self, targets_deg: Dict[str, float], timeout: float
+        self, targets_deg: Dict[str, float], timeout: float, *, settle_after: Optional[float] = None
     ) -> bool:
         """Block until every joint in ``targets_deg`` is within
         ``CONVERGENCE_TOLERANCE_DEG`` of its target, or ``timeout`` elapses.
+
+        A gripper stopped on something it holds counts as there once
+        ``settle_after`` seconds (the move's duration) have passed — see
+        ``GRIPPER_STALL_S``. Without ``settle_after`` only the target counts.
 
         Polls ``joint_states`` telemetry rather than sleeping for the
         commanded ``duration`` — proven necessary, not just stylistic:
@@ -368,14 +382,36 @@ class ArmController(ControllerBase):
         simulated backend running below realtime; polling until the
         measured position actually matches eliminated it completely.
         """
-        deadline = time.monotonic() + timeout
+        start = time.monotonic()
+        deadline = start + timeout
+        grippers = self._GRIPPER_KEYS & set(targets_deg) if settle_after is not None else set()
+        first: Dict[str, float] = {}
+        #: gripper -> (angle it stopped at, when it got there)
+        still: Dict[str, tuple] = {}
         while True:
             angles = self.get_servo_angles()
-            if all(
-                joint in angles
-                and abs(angles[joint] - target) <= self.CONVERGENCE_TOLERANCE_DEG
-                for joint, target in targets_deg.items()
-            ):
+            now = time.monotonic()
+            for joint in grippers:
+                if joint not in angles:
+                    continue
+                a = angles[joint]
+                first.setdefault(joint, a)
+                held = still.get(joint)
+                if held is None or abs(a - held[0]) > self.GRIPPER_STALL_DEG:
+                    still[joint] = (a, now)
+
+            def there(joint: str, target: float) -> bool:
+                if joint not in angles:
+                    return False
+                if abs(angles[joint] - target) <= self.CONVERGENCE_TOLERANCE_DEG:
+                    return True
+                if joint not in grippers or now - start < settle_after:
+                    return False
+                toward = (angles[joint] - first[joint]) * (1 if target > first[joint] else -1)
+                return (toward >= self.GRIPPER_STALL_MOVED_DEG
+                        and now - still[joint][1] >= self.GRIPPER_STALL_S)
+
+            if all(there(joint, target) for joint, target in targets_deg.items()):
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:

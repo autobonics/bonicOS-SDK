@@ -4,6 +4,50 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
+## [1.3.7] — 2026-12-21
+
+(1.3.2 to 1.3.6 were builds of this that never left the development PC.)
+
+### Added
+
+- **Things to pick up in the simulator.** A host can hand `SimTransport`
+  objects (upright cylinders, such as a small bottle), the tables they stand
+  on and where the robot's hand is (`set_grasp_world`). The gripper then
+  stops when its fingers touch an object round the hand, as a real servo
+  stalls on what it holds, instead of closing through it; the object is
+  held, moves with the hand, and stands on the table under it (or falls to
+  the floor) when the gripper opens. `get_state()` and `sim_objects`
+  telemetry report each object, so a host draws and marks what the
+  simulator did.
+- **A held object turns with the arm.** It is gripped upright; raising or
+  lowering the arm after that tilts it as much, and it reports its `tilt`.
+  Let go tilted more than 20°, it falls over, even over a table.
+- **Things fall over in the simulator.** The hand knocks a standing object
+  over when it runs into it without taking it between open jaws (gripper
+  shut, object off to one side, or pushed on by the palm), the way the hand
+  was moving; dropped from more than 5 cm over a table it tips over. A
+  fallen object lies on the table under it or on the floor and can't be
+  picked up; it reports `fellBecause` (`floor`, `tilted`, `dropped`,
+  `knocked`) and `fallDir`.
+
+### Changed
+
+- **Held to the claw's real shape.** A hand can carry its claw's outline
+  (`outline`: the edge of its cross-section with the arm level, the moving
+  finger's at each angle). Then any part of the claw more than 3 mm into a
+  standing object knocks it over, so the way in is only where the open jaws
+  leave room, and closing on an object within 2 cm of the middle of the
+  jaws pulls it snug.
+  Pulled into the fixed jaw's hook, it can't be backed straight out of:
+  the hook drags it over (towards the robot); a small turn first slides
+  the claw off. A knocked object falls the way the hand last moved.
+- **A gripper that closes on something counts as closed.** `close_grippers()`
+  (and any servo command that moves a gripper) waited for the gripper to
+  reach its target, so one stopped on an object it holds waited the whole
+  timeout and returned False. Once the move's time is up, a gripper that
+  moved at least 5° towards its target and has stayed still (within 1°) for
+  0.3 s now counts as there. This applies on a robot too.
+
 ## [1.3.1] — 2026-12-21
 
 Simulator fixes only; nothing changes on a robot.

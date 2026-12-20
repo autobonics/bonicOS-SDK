@@ -50,6 +50,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from .. import protocol
 from ..exceptions import CameraUnavailable
+from . import _sim_grasp as _grasp
 from . import _sim_sequences as _seqs
 from .base import Frame
 from .mock import MockTransport
@@ -477,6 +478,10 @@ class SimTransport(MockTransport):
         self._sequence_play: Optional[_seqs.SimSequencePlay] = None
         self._sequence_count = 0
 
+        # --- things to pick up (_sim_grasp.py): none until the host hands
+        # --- them over with `set_grasp_world`.
+        self._grasp: Optional[_grasp.GraspWorld] = None
+
         # --- lidar: rays cast at the obstacles, sent as `scan` only while
         # --- turned on, like the robot's on-demand /scan.
         mount = {**DEFAULT_LIDAR, **(lidar or {})}
@@ -720,6 +725,37 @@ class SimTransport(MockTransport):
         if wheel_separation:
             self._wheel_separation = float(wheel_separation)
 
+    # --- things to pick up (_sim_grasp.py) ------------------------------------
+
+    def set_grasp_world(
+        self,
+        objects: Sequence[dict],
+        surfaces: Sequence[dict],
+        hand: dict,
+    ) -> None:
+        """Hand over what the gripper can pick up (`_sim_grasp.py`): upright
+        ``objects`` (``{"id", "x", "y", "z", "radius", "height"}``), the
+        table tops they stand on (``{"id", "x", "y", "sizeX", "sizeY",
+        "height"}``) and the robot's ``hand`` (see ``_sim_grasp.Hand``). A
+        host call, like ``set_sequences``. From then on the gripper stops
+        when its fingers touch an object round the hand, and the object is
+        held, carried and let go; ``get_state()`` and ``sim_objects``
+        telemetry report each one. Calling it again starts over.
+        """
+        self._grasp = _grasp.GraspWorld(objects, surfaces, hand)
+        self._publish_objects()
+
+    def _advance_grasp(self, grip_before: Optional[float]) -> None:
+        if self._grasp is None:
+            return
+        if self._grasp.step((self._x, self._y, self._theta), self._joint_positions,
+                            self._ramps, grip_before):
+            self._publish_objects()
+
+    def _publish_objects(self) -> None:
+        if self._grasp is not None:
+            self.set_telemetry(_grasp.EVENT_SIM_OBJECTS, {"objects": self._grasp.snapshot()})
+
     def _end_sequence(self, status: str, error: Optional[str] = None) -> None:
         play = self._sequence_play
         if play is None:
@@ -878,10 +914,13 @@ class SimTransport(MockTransport):
         machinery; the host decides how (or whether) to ship this out.
         """
         self._tick()
-        return {
+        state = {
             "pose": {"x": self._x, "y": self._y, "theta": self._theta},
             "joints": dict(self._joint_positions),
         }
+        if self._grasp is not None:
+            state["objects"] = self._grasp.snapshot()
+        return state
 
     # --- physics -----------------------------------------------------------
 
@@ -889,11 +928,14 @@ class SimTransport(MockTransport):
         now = time.monotonic()
         dt = now - self._last_tick
         self._last_tick = now
+        grip_before = (self._joint_positions.get(self._grasp.hand.gripper_joint)
+                       if self._grasp is not None else None)
         if dt > 0:
             self._advance_navigation(dt)  # sets _linear_x/_angular_z
             self._advance_sequence(now, dt)  # so may a sequence that drives
             self._integrate_drive(dt)
         self._advance_servos(now)
+        self._advance_grasp(grip_before)
         self._publish_pose_and_odom()
         self._publish_joint_states()
         self._publish_imu(dt)
