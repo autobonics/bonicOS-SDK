@@ -141,6 +141,26 @@ failing with an import error.
 - **[CHANGELOG.md](./CHANGELOG.md)** — what changed between releases, including
   breaking changes and how to migrate.
 
+## Releasing a new version
+
+For maintainers. Every release needs a git tag, pushed to GitHub: the tag is
+the only record of which commit a version was built from.
+
+1. Set `__version__` in `bonicos/__init__.py` and add the version to
+   `CHANGELOG.md`.
+2. Commit both and get the commit onto `main`.
+3. Tag that commit on `main` and push the tag, before building the wheel:
+
+```bash
+git tag 1.4.0               # same as __version__, no leading "v"
+git push origin 1.4.0       # git push alone does not send tags
+git ls-remote --tags origin 1.4.0   # prints one line when it is on GitHub
+```
+
+Never move or reuse a tag that has been pushed; release a new version instead.
+The full steps, including the build and PyPI, are in
+[RELEASE.md](https://github.com/Autobonics/bonicOS-SDK/blob/main/RELEASE.md).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE). © Autobonics Pvt Ltd.
