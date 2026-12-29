@@ -4,7 +4,7 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
-## [Unreleased]
+## [1.4.0] — 2026-12-29
 
 ### Added
 
