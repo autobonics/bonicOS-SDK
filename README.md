@@ -158,8 +158,6 @@ git ls-remote --tags origin 1.4.0   # prints one line when it is on GitHub
 ```
 
 Never move or reuse a tag that has been pushed; release a new version instead.
-The full steps, including the build and PyPI, are in
-[RELEASE.md](https://github.com/Autobonics/bonicOS-SDK/blob/main/RELEASE.md).
 
 ## License
 
