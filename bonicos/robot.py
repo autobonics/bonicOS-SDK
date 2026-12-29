@@ -63,6 +63,7 @@ from .controllers import (
     SequenceController,
     SystemController,
 )
+from .controllers.head import TrackedFace
 from .enums import DisplayAnimation, HeadMode
 from .exceptions import ConnectionError as BonicConnectionError
 from .transports.base import Frame, Transport
@@ -566,6 +567,18 @@ class BonicBot:
         duration: float = 1.0,
     ) -> bool:
         return self.head.look(pan, tilt, speed, duration=duration)
+
+    def track_faces(self, target: str = "nearest", style: str = "normal") -> bool:
+        return self.head.track_faces(target, style)
+
+    def stop_tracking(self, return_home: bool = True) -> bool:
+        return self.head.stop_tracking(return_home)
+
+    def tracking_status(self) -> Dict[str, Any]:
+        return self.head.tracking_status()
+
+    def tracked_faces(self) -> List[TrackedFace]:
+        return self.head.tracked_faces()
 
     def set_display_text(self, text: str, mode: str = "scroll") -> bool:
         return self.head.set_display_text(text, mode)

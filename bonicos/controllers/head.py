@@ -17,8 +17,10 @@ here rather than by changing the wire convention for one caller.
 from __future__ import annotations
 
 import math
+import time
 import warnings
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from .. import protocol
 from ..enums import DisplayAnimation, HeadMode
@@ -56,7 +58,36 @@ def _colour(value: Any) -> Optional[List[int]]:
     return None
 
 
+#: A start may have to load the face model first.
+_TRACKING_START_TIMEOUT = 30.0
+#: Reports come about 5 times a second; older than this, the tracker is gone.
+_TRACKING_STALE_S = 1.5
+
+
+@dataclass(frozen=True)
+class TrackedFace:
+    """A face the robot sees while it tracks faces.
+
+    ``x``, ``y`` (top left), ``width`` and ``height`` are fractions of the
+    face camera's image, 0 to 1. ``id`` stays the same while the person is in
+    view. ``is_target`` is True for the one the neck follows."""
+
+    id: int
+    x: float
+    y: float
+    width: float
+    height: float
+    is_target: bool
+
+    @property
+    def center(self) -> Tuple[float, float]:
+        return (self.x + self.width / 2, self.y + self.height / 2)
+
+
 class HeadController(ControllerBase):
+    _faces_msg: Optional[dict] = None
+    _faces_at = 0.0
+
     def set_expression(self, mode: Union[HeadMode, str]) -> bool:
         """Set the face — one of the :class:`HeadMode` expressions, each a
         real face on the A-series matrix and the S-series display.
@@ -124,6 +155,76 @@ class HeadController(ControllerBase):
                 stacklevel=2,
             )
         return True
+
+    def track_faces(self, target: str = "nearest", style: str = "normal") -> bool:
+        """Turn the neck to follow a face, until :meth:`stop_tracking` or the
+        end of the program. Returns once tracking has started.
+
+        ``target`` is ``"nearest"``, or ``"speaker"`` to stay on the person
+        the robot is talking to. ``style`` is ``"calm"``, ``"normal"`` or
+        ``"lively"``. Calling it again changes them.
+
+        Moving the neck another way (:meth:`look`, a sequence) pauses tracking
+        for about two seconds.
+
+        Raises :class:`~bonicos.CommandError` on a robot without face
+        tracking, or when its base stack is not running.
+        """
+        self._command(
+            {
+                "type": protocol.CMD_FACE_TRACKING_START,
+                "target": target,
+                "style": style,
+            },
+            timeout=_TRACKING_START_TIMEOUT,
+        )
+        return True
+
+    def stop_tracking(self, return_home: bool = True) -> bool:
+        """Stop following. The neck goes back to the centre unless
+        ``return_home`` is False. Returns whether the robot was tracking."""
+        result = self._command(
+            {"type": protocol.CMD_FACE_TRACKING_STOP, "return_home": return_home},
+            timeout=_TRACKING_START_TIMEOUT,
+        )
+        return bool(result.get("stopped"))
+
+    def tracking_status(self) -> Dict[str, Any]:
+        """Ask the robot about face tracking: ``{"available", "active",
+        "target", "style", "state"}``. ``available`` is False on a robot that
+        cannot do it; ``state`` is the tracker's latest report, or None.
+
+        To read faces in a loop use :meth:`tracked_faces`, which sends
+        nothing.
+        """
+        result = self._command({"type": protocol.CMD_FACE_TRACKING_STATUS})
+        keys = ("available", "active", "target", "style", "state")
+        return {key: result.get(key) for key in keys}
+
+    def tracked_faces(self) -> List[TrackedFace]:
+        """The faces the tracker sees now, the followed one first, then the
+        widest. Empty with nobody in view, and when :meth:`track_faces` is not
+        running. Updated about 5 times a second."""
+        msg = self._latest(protocol.EVENT_FACE_TRACKING)
+        if msg is None:
+            return []
+        now = time.monotonic()
+        if msg is not self._faces_msg:
+            self._faces_msg, self._faces_at = msg, now
+        if msg.get("state") == "stopped" or now - self._faces_at > _TRACKING_STALE_S:
+            return []
+        faces = [
+            TrackedFace(
+                id=box["id"],
+                x=box["x"],
+                y=box["y"],
+                width=box["w"],
+                height=box["h"],
+                is_target=box["id"] == msg.get("target_id"),
+            )
+            for box in msg.get("boxes") or []
+        ]
+        return sorted(faces, key=lambda f: (not f.is_target, -f.width))
 
     def _display(self, msg: Dict[str, object]) -> bool:
         """Send one display command.

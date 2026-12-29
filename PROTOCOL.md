@@ -166,6 +166,7 @@ addons. The robot reports what it was built with in the `health` reply's
 | `servos` | registry servo names this unit is built with; `null` if its build was never recorded |
 | `gripper`, `docking`, `interface` | addons fitted to this unit (`interface` is bonicOS-interface) |
 | `zones` | the robot supports map zones |
+| `face_tracking` | the neck can follow a face (§5.5) |
 
 It is information for the person writing the program (`robot.capabilities()`).
 Clients must not block a command on it; the robot still answers every command
@@ -484,6 +485,10 @@ answers `ok:false` there.
 |---|---|---|
 | `emotion` | ✅ | `emotion` (`normal`/`happy`/`sad`/`angry`/`surprised`/`confused`/`love`, or `none` to blank an A-series matrix) |
 | `head_look` | ✅ | `pan?`, `tilt?` (**radians**), `duration?`; `speed?` accepted and ignored |
+| `face_tracking_start` | ✅ | `target?` (`speaker` default, or `nearest`), `style?` (`calm`/`normal`/`lively`) → `{ok, target, style}` |
+| `face_tracking_stop` | ✅ | `return_home?` (default `true`) → `{ok, stopped}` |
+| `face_tracking_hint` | ✅ | `speaking` (`visitor`/`robot`/`none`) — who is talking, for `target: speaker` |
+| `face_tracking_status` | ✅ | → `{ok, available, active, target, style, state}` |
 | `display_text` | ✅ A | `text` (ASCII), `mode?` (`scroll` default, or `static`) |
 | `display_color` | ✅ A | `r`, `g`, `b` (0-255) |
 | `display_animation` | ✅ A | `mode` — a name, `"play"`/`"pause"`, or a raw firmware index |
@@ -504,6 +509,13 @@ section always anticipated. It carries radians like every other joint command
 — the SDK converts from its own degrees boundary — and reports axes the robot
 does not fit in `unsupported`, the same way `servo_command` does. A2 fits neck
 yaw but no neck pitch, so `tilt` comes back unsupported there.
+
+`face_tracking_start` acks once the neck is following; the first one may load
+the model, so allow it 30 s. Sent again while active it changes the settings,
+and a start from another client takes tracking over. Tracking stops on
+`face_tracking_stop` or when the client that started it disconnects. A robot
+without it answers `ok:false` to all but `face_tracking_status`, which answers
+`available: false`. While active the robot sends `face_tracking` events (§6).
 
 ### 5.6 Speech & agent — `speak`, `run_agent`, `stop_agent`
 
@@ -724,6 +736,7 @@ shapes come from `robot_app/ros/bridge_base.py`.
 | `nav_status` | `status: idle\|navigating\|succeeded\|failed\|canceled`, `goal_id?`, `distance_to_goal?` | `wait_for_goal()`, `get_nav_status()` |
 | `dock_status` | `status: navigating\|succeeded\|failed\|canceled`, `goal_id`, `error?`, `error_code?` | `wait_for_dock()`, `get_dock_status()`, `get_dock_result()` |
 | `speak_status` | `speak_id`, `status: finished\|failed`, `error?` | `speak(wait=True)`, `wait_for_speech()` (sent only to the client whose `speak` it ends — §5.6) |
+| `face_tracking` | `state, target_id, faces, boxes:[{id,x,y,w,h}], locked, target_deg, gaze_deg, style, target_mode, …` | `tracked_faces()` (about 5 Hz while tracking; boxes are 0-1 fractions of the image; the last one has `state: stopped`) |
 | `nav_mode` | `mode: idle\|mapping\|navigating`, `map`, `transitioning`, `localized` | `get_nav_mode()` (cached, replayed on auth — same mechanism as `map`/`costmap`) |
 | `base_session` | `running, owned, transitioning, error` | `system.get_base_session()` (cached, replayed on auth) |
 | `session_health` | `ok, base:{...}, nav:{...}, issues:[...]` | `system.get_session_health()` (cached, replayed on auth; pushed only on change) |

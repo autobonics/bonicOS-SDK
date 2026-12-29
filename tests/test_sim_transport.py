@@ -959,7 +959,9 @@ def test_health_reports_capabilities_like_a_robot() -> None:
     sim = SimTransport(joints=["neckYaw", "leftElbow", "leftGripper", "rightGripper"])
     ack = sim.wait_for_ack(sim.send({"type": protocol.CMD_HEALTH}))
     caps = ack["capabilities"]
-    assert set(caps) == {"docking", "interface", "gripper", "zones", "servos"}
+    assert set(caps) == {
+        "docking", "interface", "gripper", "zones", "servos", "face_tracking",
+    }
     assert caps["servos"] == ["rightGripper", "leftElbow", "leftGripper", "neckYaw"]
     assert caps["gripper"] is True
     no_grippers = SimTransport(joints=["neckYaw"])
@@ -1320,3 +1322,11 @@ def test_a_browser_frame_is_copied_whole_not_byte_by_byte() -> None:
 
     assert _frame_bytes(JsBuffer()) == b"\x01\x02\x03"
     assert _frame_bytes(bytearray(b"\x04\x05")) == b"\x04\x05"
+
+
+def test_the_simulator_refuses_face_tracking(sim: SimTransport) -> None:
+    for cmd in (protocol.CMD_FACE_TRACKING_START, protocol.CMD_FACE_TRACKING_STOP):
+        ack = sim.wait_for_ack(sim.send({"type": cmd}))
+        assert ack["ok"] is False and "simulator" in ack["error"]
+    ack = sim.wait_for_ack(sim.send({"type": protocol.CMD_FACE_TRACKING_STATUS}))
+    assert ack["ok"] is True and ack["available"] is False

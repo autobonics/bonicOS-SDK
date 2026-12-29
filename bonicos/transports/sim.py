@@ -202,6 +202,10 @@ _CELL_HALF_DIAGONAL = GRID_RESOLUTION * math.sqrt(2.0) / 2.0
 
 
 #: What `save_dock`/`dock`/`undock` answer in the simulator.
+_NO_FACE_TRACKING_IN_SIM = (
+    "the simulator has no face tracking — it needs a robot with a face camera "
+    "and a neck that turns and tilts"
+)
 _NO_DOCKING_IN_SIM = (
     "docking isn't available in the simulator — it needs a real robot fitted "
     "with the docking addon (a rear camera and an AprilTag dock)"
@@ -1980,6 +1984,14 @@ class SimTransport(MockTransport):
                         protocol.CMD_UNDOCK):
             return {"ok": False, "error": _NO_DOCKING_IN_SIM}
 
+        # --- face tracking -------------------------------------------------
+        # No people in the simulator: it answers like a robot without it.
+        if cmd_type in (protocol.CMD_FACE_TRACKING_START,
+                        protocol.CMD_FACE_TRACKING_STOP):
+            return {"ok": False, "error": _NO_FACE_TRACKING_IN_SIM}
+        if cmd_type == protocol.CMD_FACE_TRACKING_STATUS:
+            return {"ok": True, "available": False, "active": False}
+
         if cmd_type == protocol.CMD_HEALTH:
             # Field names are the robot's, not invented ones: a program that
             # reads `health()["cpu_percent"]` against the sim and then fails
@@ -1993,6 +2005,7 @@ class SimTransport(MockTransport):
                         "docking": False, "interface": False,
                         "gripper": {"rightGripper", "leftGripper"} <= set(self._fitted_servos),
                         "zones": False,
+                        "face_tracking": False,
                         "servos": list(self._fitted_servos),
                     }}
         if cmd_type == protocol.CMD_UPDATE_STATUS:

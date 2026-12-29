@@ -433,6 +433,10 @@ Live on both Lite and Pro. On Pro the path is robot_app -> `/face/display_action
 |---|---|
 | `robot.set_expression(mode)` | `"normal"/"happy"/"sad"/"angry"/"surprised"/"confused"/"love"` (`HeadMode` enum). |
 | `robot.look(pan=None, tilt=None, speed=None, *, duration=1.0)` | Neck pan/tilt in **degrees**, via the head controller group. |
+| `robot.track_faces(target="nearest", style="normal")` | Turn the neck to follow a face until `stop_tracking()` or the end of the program. `target`: `"nearest"`, or `"speaker"` to stay on the person the robot is talking to. `style`: `"calm"`, `"normal"`, `"lively"`. Call again to change them. |
+| `robot.stop_tracking(return_home=True)` | Stop following; the neck goes back to the centre unless `return_home=False`. Returns whether it was tracking. |
+| `robot.tracked_faces()` | The faces the robot sees while tracking, the followed one first: `[TrackedFace]` with `id`, `x`, `y`, `width`, `height`, `center`, `is_target`. |
+| `robot.tracking_status()` | `{"available", "active", "target", "style", "state"}`. |
 | `robot.set_display_text(text, mode="scroll")` | LED-matrix text (ASCII; the panel font has nothing else). `mode` is `"scroll"` or `"static"`; about three characters fit at once. A series. |
 | `robot.set_display_color(r, g, b)` | Matrix color, 0-255 per channel. A series. |
 | `robot.set_display_animation(mode)` / `play_display()` / `pause_display()` / `clear_display()` | Matrix animation control. A `DisplayAnimation` member, its bare name, or a raw firmware index. A series. |
@@ -462,6 +466,30 @@ program behaves the same in the simulator.
 does not have: `look(tilt=…)` alone raises `CommandError`, and `pan` + `tilt`
 moves the pan and warns about the tilt. `speed` is accepted but ignored by the robot
 (position groups take a time, not a rate) — use `duration`.
+
+### Following a face
+
+Needs a robot with a face camera, a neck that turns and tilts, and face
+tracking in its software (`robot.capabilities().get("face_tracking")`). Any
+other robot, and the simulator, refuse `track_faces` with `CommandError`.
+
+```python
+robot.track_faces()
+while True:
+    faces = robot.tracked_faces()
+    if faces:
+        print(len(faces), "in view; following", faces[0].id, "at", faces[0].center)
+    time.sleep(0.2)
+```
+
+- `x`, `y`, `width`, `height` and `center` are fractions of the face camera's
+  image (0 to 1), not pixels. `id` stays the same while the person is in view.
+- `tracked_faces()` is updated about 5 times a second and sends nothing to the
+  robot, so it is fine in a loop. It is empty with nobody in view and when the
+  robot is not tracking. `tracking_status()` asks the robot each time.
+- `look()` or a sequence that moves the neck pauses tracking for about two
+  seconds.
+- For faces in one picture, or landmarks, use `ai.detect_faces(frame)` (§9.1).
 
 Grouped access: `robot.head.*`.
 
@@ -808,7 +836,7 @@ capability gating was removed — see PROTOCOL.md §3.1.)
 | Method | Description |
 |---|---|
 | `robot.health() -> dict` | `{"cpu_percent", "ram_percent", "disk_percent", "temps": {sensor: °C}}`, plus `runcode` where a code runner is wired up, and `capabilities` (below). **Not** container state — robot_app no longer updates itself, so the host owns that; `system.update_status()` answers it. |
-| `robot.capabilities() -> dict` | What this unit has, as the robot reports it: `{"servos": [...], "gripper": bool, "docking": bool, "interface": bool, "zones": bool}`. `servos` lists the servo names (`ServoID` values) the unit was built with — `None` if its build was never recorded; `gripper`, `docking` and `interface` are fitted addons; `zones` is whether the robot supports map zones. For information only: the SDK never checks it before sending a command. A key the robot does not report is absent (`{}` when it reports none), so read it with `.get()`. |
+| `robot.capabilities() -> dict` | What this unit has, as the robot reports it: `{"servos": [...], "gripper": bool, "docking": bool, "interface": bool, "zones": bool, "face_tracking": bool}`. `servos` lists the servo names (`ServoID` values) the unit was built with — `None` if its build was never recorded; `gripper`, `docking` and `interface` are fitted addons; `zones` is whether the robot supports map zones; `face_tracking` whether its neck can follow a face. For information only: the SDK never checks it before sending a command. A key the robot does not report is absent (`{}` when it reports none), so read it with `.get()`. |
 | `robot.restart_base_session(timeout=120.0) -> bool` | Recover a wedged robot: restart the ROS stack *underneath* mapping/navigation (drive, controllers, EKF, sensors, TF) — nav session down, base down, base up, nav session back. Refused while the robot is moving or running a nav goal — cancel/stop first. Slow (cold-start Gazebo alone is ~25s); the long default timeout reflects that, and a WebRTC video peer will drop partway through since the restart takes the camera topics with it. |
 | `robot.system.start_base_session(timeout=120.0) -> bool` | Bring the base stack up. A real robot does **not** start it on boot — powering on must not energise servos on its own — so this is how a freshly-booted robot is brought to life without SSH. |
 | `robot.system.stop_base_session(timeout=60.0) -> bool` | Take the base stack down; the robot can't move or perceive until it's restarted. Same guard as `restart_base_session` — refused while moving or running a goal. |

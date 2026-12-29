@@ -4,6 +4,17 @@ All notable changes to `bonicos`. This project follows
 [Semantic Versioning](https://semver.org/); while on `0.x`, breaking changes
 bump the minor version.
 
+## [Unreleased]
+
+### Added
+
+- **The neck can follow a face.** `robot.track_faces()` turns the robot's head
+  after the nearest person until `stop_tracking()` or the end of the program;
+  `tracking_status()` says whether the robot can and is doing it. It needs a
+  robot with face tracking; others, and the simulator, refuse.
+- **`robot.tracked_faces()`**: the faces the robot sees while it tracks, from
+  its own detector, so a program needs no `ai.detect_faces()` loop for them.
+
 ## [1.3.7] — 2026-12-21
 
 (1.3.2 to 1.3.6 were builds of this that never left the development PC.)

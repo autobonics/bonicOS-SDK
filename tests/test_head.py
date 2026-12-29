@@ -299,3 +299,114 @@ def test_an_unknown_text_mode_raises_without_sending(robot, transport) -> None:
     transport.script_ack(protocol.CMD_DISPLAY_TEXT, {"ok": True})
     assert robot.head.set_display_text("hi", mode=" Static ") is True
     assert transport.sent[-1]["mode"] == "static"
+
+
+# --- face tracking ----------------------------------------------------------
+
+
+def _report(**fields) -> dict:
+    return {
+        "state": "tracking",
+        "target_id": 4,
+        "faces": 2,
+        "boxes": [
+            {"id": 3, "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4},
+            {"id": 4, "x": 0.5, "y": 0.5, "w": 0.1, "h": 0.2},
+        ],
+        **fields,
+    }
+
+
+def test_track_faces_sends_target_and_style(robot, transport) -> None:
+    transport.script_ack(protocol.CMD_FACE_TRACKING_START, {"ok": True})
+    assert robot.head.track_faces() is True
+    sent = transport.sent[-1]
+    assert (sent["target"], sent["style"]) == ("nearest", "normal")
+    robot.head.track_faces("speaker", style="calm")
+    sent = transport.sent[-1]
+    assert (sent["target"], sent["style"]) == ("speaker", "calm")
+
+
+def test_track_faces_waits_long_enough_for_the_model_to_load(
+    robot, transport, monkeypatch
+) -> None:
+    waited = []
+    real = transport.wait_for_ack
+
+    def spy(cmd_id, timeout=5.0):
+        waited.append(timeout)
+        return real(cmd_id, timeout)
+
+    monkeypatch.setattr(transport, "wait_for_ack", spy)
+    robot.head.track_faces()
+    assert waited[-1] >= 30
+
+
+def test_track_faces_raises_with_the_robots_reason(robot, transport) -> None:
+    transport.script_ack(
+        protocol.CMD_FACE_TRACKING_START,
+        {"ok": False, "error": "this robot has no face tracking"},
+    )
+    with pytest.raises(CommandError, match="no face tracking"):
+        robot.head.track_faces()
+
+
+def test_stop_tracking_says_whether_it_was_on(robot, transport) -> None:
+    transport.script_ack(
+        protocol.CMD_FACE_TRACKING_STOP, {"ok": True, "stopped": True}
+    )
+    assert robot.head.stop_tracking() is True
+    assert transport.sent[-1]["return_home"] is True
+    transport.script_ack(
+        protocol.CMD_FACE_TRACKING_STOP, {"ok": True, "stopped": False}
+    )
+    assert robot.head.stop_tracking(return_home=False) is False
+    assert transport.sent[-1]["return_home"] is False
+
+
+def test_tracking_status_has_the_same_keys_on_every_robot(robot, transport) -> None:
+    transport.script_ack(
+        protocol.CMD_FACE_TRACKING_STATUS,
+        {"ok": True, "available": False, "active": False},
+    )
+    assert robot.head.tracking_status() == {
+        "available": False,
+        "active": False,
+        "target": None,
+        "style": None,
+        "state": None,
+    }
+
+
+def test_tracked_faces_puts_the_followed_one_first(robot, transport) -> None:
+    assert robot.head.tracked_faces() == []
+    transport.set_telemetry(protocol.EVENT_FACE_TRACKING, _report())
+    faces = robot.head.tracked_faces()
+    assert [f.id for f in faces] == [4, 3]
+    assert [f.is_target for f in faces] == [True, False]
+    assert faces[0].center == pytest.approx((0.55, 0.6))
+    assert transport.sent == []  # reading faces sends nothing
+
+
+def test_tracked_faces_is_empty_once_tracking_stops(robot, transport) -> None:
+    transport.set_telemetry(protocol.EVENT_FACE_TRACKING, _report(state="stopped"))
+    assert robot.head.tracked_faces() == []
+
+
+def test_tracked_faces_does_not_repeat_an_old_report_for_ever(
+    robot, transport, monkeypatch
+) -> None:
+    # The reports just end: a program must not go on acting on the last face.
+    from bonicos.controllers import head
+
+    clock = [100.0]
+    monkeypatch.setattr(head.time, "monotonic", lambda: clock[0])
+    transport._telemetry[protocol.EVENT_FACE_TRACKING] = _report()
+    # The real transport hands back the same message object until a new one.
+    assert len(robot.head.tracked_faces()) == 2
+    clock[0] += 1.0
+    assert len(robot.head.tracked_faces()) == 2
+    clock[0] += 1.0
+    assert robot.head.tracked_faces() == []
+    transport._telemetry[protocol.EVENT_FACE_TRACKING] = _report()
+    assert len(robot.head.tracked_faces()) == 2

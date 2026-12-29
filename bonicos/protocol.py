@@ -101,6 +101,12 @@ CMD_SERVO_SINGLE = "servo_single"
 #: §5.5 Head expression & face display.
 CMD_EMOTION = "emotion"
 CMD_HEAD_LOOK = "head_look"
+#: The neck follows a face. Tracking stops on ``face_tracking_stop`` or when
+#: the client that started it disconnects. ``face_tracking`` events report
+#: what it sees.
+CMD_FACE_TRACKING_START = "face_tracking_start"
+CMD_FACE_TRACKING_STOP = "face_tracking_stop"
+CMD_FACE_TRACKING_STATUS = "face_tracking_status"
 CMD_DISPLAY_TEXT = "display_text"
 CMD_DISPLAY_COLOR = "display_color"
 CMD_DISPLAY_ANIMATION = "display_animation"
@@ -240,6 +246,13 @@ EVENT_SPEAK_STATUS = "speak_status"
 #: started it.
 EVENT_SEQUENCE_STATUS = "sequence_status"
 
+#: What the face tracker sees, about 5 times a second while it runs:
+#: ``{"state", "target_id", "faces", "boxes": [{"id", "x", "y", "w", "h"}],
+#: "target_deg", "gaze_deg", ...}``. Box values are 0-1 fractions of the face
+#: camera's image; ``target_id`` is -1 with nobody to follow; ``state`` is
+#: ``"stopped"`` in the last one.
+EVENT_FACE_TRACKING = "face_tracking"
+
 #: Downsampled laser scan: ``{"frame", "origin": {"x", "y", "theta"},
 #: "angle_min", "angle_increment", "range_min", "range_max",
 #: "ranges": [float | None, ...]}``. ``origin`` is the scanner's pose in the
@@ -307,6 +320,7 @@ TELEMETRY_EVENTS = frozenset(
         EVENT_SESSION_HEALTH,
         EVENT_UPDATE_PROGRESS,
         EVENT_SCAN,
+        EVENT_FACE_TRACKING,
     }
 )
 
